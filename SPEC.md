@@ -426,9 +426,11 @@ This is safe because the content of `runCommit` was copied from the workspace in
 
 ### 10.6 Empty remote
 
-If the remote has no `defaultBranch` after clone: create `pacm.json` and `.gitattributes`,
-commit `pacm: initialize repository`, `git push -u origin <branch>`. If that push is rejected,
-someone else initialized it at the same time: delete `repo/` and clone again.
+For an existing remote branch, check out and track the selected branch. For a remote with no
+branches, initialize the selected branch with `pacm.json` and `.gitattributes`, commit
+`pacm: initialize repository`, and run `git push -u origin <branch>`. If the push is rejected,
+clone again to check whether another user initialized that branch. A populated remote must
+already contain the selected branch.
 
 ---
 
@@ -532,7 +534,7 @@ Commands (prefix `privateAiConfig.`):
 
 | Command | Does |
 |---|---|
-| `connectRepository` | ask for URL, validate, clone, set up (§10.2, §10.6) |
+| `connectRepository` | ask for URL, list branches, accept a branch selection or name, clone and set up (§10.2, §10.6) |
 | `disconnectRepository` | §7.6 |
 | `createProfile` | ask for id and description, optional `extends`; commit and push the new `profile.json` |
 | `linkProject` | pick workspace folder (if several) and profile; then offer to run sync |
@@ -559,8 +561,12 @@ Review UI (native only, no Webview):
   then Accept / Edit / Reject. Edit opens the pending file (§8.3).
 - Long operations run inside `vscode.window.withProgress`.
 
-Tree view "Private AI Config": Repository (URL host, state), Project (profile, last sync),
-Files (dest path + state: in sync, local change, client-owned, skipped), Actions.
+The "Private AI Config" Activity Bar icon opens the native tree view. It shows the repository
+address without authentication details, connection and branch, project profile and last sync,
+and actions for connecting and linking. Files are grouped into managed files with their planned
+state and files outside sync with their reason. The view previews the local clone and refreshes
+after workspace edits and sync commands. Reconnect to the same repository and branch to reuse
+linked profiles and baselines. Unlink linked projects before changing the configuration source.
 
 Settings (prefix `privateAiConfig.`): `repositoryUrl` "", `defaultBranch` "main",
 `managedPatterns` (§5.1), `excludePatterns` [], `ignoreTarget` "exclude", `backupRetention` 10,

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { effectiveFiles } from "./profiles";
 import { validateDestPath, resolveInside } from "./paths";
-import { scanWorkspace, isExcludedName, matchesPattern } from "./scanner";
+import { scanWorkspace, isExcludedName, matchesPattern, type WorkspaceSkipReason } from "./scanner";
 import { contentHash,isBinary,normalizeEol } from "./hash";
 import { buildPlan } from "./planner";
 import { isValidJson,mergeText } from "./merge";
@@ -13,26 +13,38 @@ export interface EngineSettings {
   workspaceRoot?:string; storage: string; remote: string; patterns: string[]; excludes: string[]; backupRetention?: number; maxRetries?: number;
 }
 export type Tracked = (dest:string)=>boolean|Promise<boolean>;
+export type SnapshotSkipReason = WorkspaceSkipReason | "profile-path";
 export const asText=(bytes:Uint8Array)=>Buffer.from(normalizeEol(bytes)).toString("utf8");
 
 export async function snapshot(root:string,repo:string,baseline:Baseline,profile:string,
   settings:EngineSettings,isTracked:Tracked,state:StateStore,skipped:Set<string>) {
-  const profileFiles=await effectiveFiles(repo,profile,(dest)=>skipped.add(dest));
+  const skipReasons = new Map<string, SnapshotSkipReason>();
+  const skip = (dest: string, reason: SnapshotSkipReason) => {
+    skipped.add(dest);
+    skipReasons.set(dest, reason);
+  };
+  const profileFiles=await effectiveFiles(repo,profile,(dest)=>skip(dest,"profile-path"));
   const extraDests=[...new Set([...Object.keys(baseline.files),...profileFiles.map(f=>f.dest)])];
   const scan=await scanWorkspace(root,{...settings,extraDests,isTracked});
   if(scan.skipped.some(s=>s.reason==="file-limit")) throw new Error("Workspace scan file limit reached");
-  for(const s of scan.skipped) skipped.add(s.dest);
+  for(const s of scan.skipped) skip(s.dest,s.reason);
   for(const dest of extraDests){
     validateDestPath(dest);
     const parts=dest.split("/");
-    if(parts.some(p=>p.toLowerCase()==="node_modules" || isExcludedName(p)) || matchesPattern(dest,settings.excludes) ||
-       scan.skipped.some(s=>dest.startsWith(s.dest+"/")) || await isTracked(dest)) skipped.add(dest);
+    const parent = scan.skipped.find(s=>dest.startsWith(s.dest+"/"));
+    if(parts.some(p=>p.toLowerCase()==="node_modules" || isExcludedName(p)) || matchesPattern(dest,settings.excludes)) {
+      skip(dest,"excluded");
+    } else if(parent) {
+      skip(dest,parent.reason);
+    } else if(await isTracked(dest)) {
+      skip(dest,"client-owned");
+    }
   }
   const remote=new Map<string,{hash:string;binary:boolean;origin:string;bytes:Uint8Array}>();
   for(const f of profileFiles){
     if(skipped.has(f.dest))continue;
     const bytes=await readFile(await resolveInside(repo,f.repoPath));
-    if(bytes.length>1024*1024){skipped.add(f.dest);continue;}
+    if(bytes.length>1024*1024){skip(f.dest,"too-large");continue;}
     remote.set(f.dest,{bytes,origin:f.origin,hash:contentHash(bytes),binary:isBinary(bytes)});
   }
   const files=Object.fromEntries(Object.entries(baseline.files).filter(([d])=>!skipped.has(d)));
@@ -74,5 +86,5 @@ export async function snapshot(root:string,repo:string,baseline:Baseline,profile
       if(item.warnings.length)item.needsDecision=true;
     }
   }
-  return {plan,conflicts,merged,remote};
+  return {plan,conflicts,merged,remote,skipReasons};
 }

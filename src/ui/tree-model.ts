@@ -1,4 +1,5 @@
 import type { Action, Project, SyncPlan } from "../core/types";
+import type { SnapshotSkipReason } from "../core/sync-snapshot";
 
 type Command =
   | "connectRepository"
@@ -18,6 +19,9 @@ export interface TreeNode {
   description?: string;
   children?: TreeNode[];
   command?: `privateAiConfig.${Command}`;
+  expanded?: boolean;
+  icon?: string;
+  tooltip?: string;
 }
 
 export interface TreeModel {
@@ -63,6 +67,15 @@ function repositoryHost(remote: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function repositoryLabel(remote: string): string | undefined {
+  const host = repositoryHost(remote);
+  if (!host || host === "Local repository") return host;
+  const scp = /^git@[a-z0-9.-]+:\/*([^?#]*)/i.exec(remote);
+  if (scp) return scp[1] ? `${host}/${scp[1]}` : host;
+  const url = new URL(remote);
+  return `${url.host}${url.pathname.replace(/\/$/, "")}`;
 }
 
 function action(label: string, command: Command): TreeNode {
@@ -119,4 +132,77 @@ export function buildTreeModel(input: TreeInput): TreeModel {
     statusText = profile + " · " + pendingText;
   }
   return { nodes, statusText };
+}
+
+interface PanelInput extends TreeInput {
+  branch: string;
+  branchMismatch?: boolean;
+  skipReasons?: ReadonlyMap<string, SnapshotSkipReason>;
+}
+
+const skipLabels: Record<SnapshotSkipReason, string> = {
+  "client-owned": "Tracked by project Git",
+  "excluded": "Excluded by pattern",
+  "reserved-name": "Reserved file name",
+  "symlink": "Symbolic link",
+  "depth-limit": "Folder depth limit",
+  "file-limit": "Scan file limit",
+  "too-large": "File exceeds 1 MB",
+  "profile-path": "Unsupported path in profile",
+};
+
+export function buildPanelModel(input: PanelInput): TreeModel {
+  const model = buildTreeModel(input);
+  const [repository, project, files, commands] = model.nodes;
+  repository.icon = "repo";
+  if (input.connected) {
+    const name = repositoryLabel(input.remote);
+    if (name) repository.description = `Connected · ${name}`;
+    repository.expanded = true;
+    repository.children = [{ label: "Branch", description: input.branch, icon: "git-branch" }];
+    if (input.branchMismatch) {
+      repository.description = "Clone is on a different branch";
+      repository.tooltip = "The clone must be on the configured branch to preview or sync files.";
+    }
+  } else {
+    repository.label = "Connect Repository";
+    repository.command = "privateAiConfig.connectRepository";
+    repository.tooltip = "Choose a private Git repository and the branch that will store your configuration files.";
+  }
+
+  project.icon = "folder";
+  project.expanded = true;
+  if (input.connected && !input.project) {
+    project.label = "Link Project";
+    project.command = "privateAiConfig.linkProject";
+    project.tooltip = "Choose the configuration profile for this workspace folder.";
+  }
+
+  const managed: TreeNode[] = [];
+  const outside: TreeNode[] = [];
+  for (const file of files.children ?? []) {
+    file.icon = "file";
+    const dest = file.label;
+    if (input.clientOwned?.has(dest) || input.skipped?.has(dest)) {
+      const reason = input.clientOwned?.has(dest) ? "client-owned" : input.skipReasons?.get(dest);
+      file.description = reason ? skipLabels[reason] : "Skipped by sync";
+      file.tooltip = `${dest}\n${file.description}`;
+      outside.push(file);
+    } else {
+      file.tooltip = `${dest}\n${file.description}`;
+      managed.push(file);
+    }
+  }
+  files.expanded = true;
+  files.icon = "files";
+  files.children = [
+    { label: "Managed by Private AI Config", description: String(managed.length), children: managed, expanded: true },
+    { label: "Outside sync", description: String(outside.length), children: outside, expanded: true },
+  ].filter(({ children }) => children.length);
+  commands.icon = "tools";
+  commands.expanded = true;
+  if (!input.connected) commands.children = commands.children?.filter((node) => node.command !== repository.command);
+  if (project.command) commands.children = commands.children?.filter((node) => node.command !== project.command);
+  if (input.branchMismatch) commands.children = commands.children?.filter((node) => node.command !== "privateAiConfig.showStatus");
+  return model;
 }

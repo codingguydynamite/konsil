@@ -1,6 +1,7 @@
 import {syncCommand} from "./sync-command";
 import {analyzeConsistencyCommand} from "./consistency-command";
 import {setApiKey} from "./ai-services";
+import {connectRepository,rememberDisconnectedSource} from "./connect-repository";
 import * as v from "vscode";
 import * as fs from "node:fs/promises";
 import {join} from "node:path";
@@ -8,7 +9,6 @@ import {randomUUID} from "node:crypto";
 import {createProfileAndPush,linkProject,unlinkProject,Blocked,withLock} from "../core/profile-ops";
 import {listProfiles} from "../core/profiles";
 import {applyIgnore} from "../core/ignore";
-import {validateRemoteUrl,runGit} from "../git/git";
 import type {BlockReason} from "../core/types";
 import {folder,type Services} from "./services";
 const ui=v.window;
@@ -55,29 +55,12 @@ export async function command(name:string,s:Services){
  case "setApiKey":return setApiKey(s.ctx);
  case "analyzeConsistency":return analyzeConsistencyCommand(s);
  case "openRepository": return openRepo(s);
- case "connectRepository":{
-   const remote=await ui.showInputBox({prompt:"Private Git repository URL or local path",value:settings.remote,
-    validateInput:x=>{try{validateRemoteUrl(x);return undefined;}catch{return "Enter a supported remote without embedded credentials";}}});
-   if(!remote)return;
-   return withLock(storage,async()=>{
-     if(await repo.isCloned()){
-       const origin=await runGit(["remote","get-url","origin"],{cwd:repo.repoDir});
-       if(origin.stdout.trim()!==remote){await ui.showWarningMessage("Disconnect the current repository first.");return;}
-     }
-     let identity;
-     if((await runGit(["config","--get","user.name"],{cwd:storage})).code && (await runGit(["config","--get","user.email"],{cwd:storage})).code){
-       const name=await ui.showInputBox({prompt:"Git author name for the private clone"});if(!name)return;
-       const email=await ui.showInputBox({prompt:"Git author email for the private clone"});if(!email)return;
-       identity={name,email};
-     }
-     await repo.connect(remote,identity);await config().update("repositoryUrl",remote,v.ConfigurationTarget.Global);
-     void ui.showInformationMessage("Private repository connected.");
-   });
- }
+ case "connectRepository":return connectRepository(s);
  case "disconnectRepository":{
    if(await ui.showWarningMessage("Remove the private clone from this machine? Project links and baselines are kept.",{modal:true},"Disconnect")!=="Disconnect")return;
    return withLock(storage,async()=>{
      const reason=await repo.preflight(settings.remote);if(reason)throw new Blocked(reason);
+     await rememberDisconnectedSource(s);
      await fs.rm(repo.repoDir,{recursive:true});await config().update("repositoryUrl","",v.ConfigurationTarget.Global);
    });
  }

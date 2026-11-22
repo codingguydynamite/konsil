@@ -62,16 +62,30 @@ export async function windowsCheckoutArgs(cwd: string, commits: string[]): Promi
   return checkoutConfig;
 }
 
-export async function cloneWorkingTree(url: string, cwd: string, timeoutMs: number): Promise<void> {
-  const noCheckout = process.platform === "win32" ? ["--no-checkout"] : [];
-  const args = ["clone", "--config", "core.autocrlf=false", "--config", "core.longpaths=true", ...noCheckout, "--", url, cwd];
+export async function cloneWorkingTree(url: string, cwd: string, timeoutMs: number, branch: string): Promise<void> {
+  const args = ["clone", "--config", "core.autocrlf=false", "--config", "core.longpaths=true", "--no-checkout", "--", url, cwd];
   if ((await runGit(args, { timeoutMs })).code !== 0) fail("git clone failed");
-  if (process.platform !== "win32") return;
 
-  const head = await runGit(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], { cwd });
-  if (head.code !== 0) return; // The configured default branch has no commit yet.
+  const ref = `refs/heads/${branch}`;
+  const remoteRef = `refs/remotes/origin/${branch}`;
+  const head = await runGit(["rev-parse", "--verify", "--quiet", `${remoteRef}^{commit}`], { cwd });
+  if (head.code !== 0) {
+    const refs = await runGit(["for-each-ref", "--format=%(refname)", "refs/remotes/origin/"], { cwd });
+    if (refs.code !== 0) fail("Could not inspect the private repository branches");
+    if (refs.stdout.split(/\r?\n/).some((ref) => ref && ref !== "refs/remotes/origin/HEAD")) {
+      fail("Selected branch does not exist in the private repository");
+    }
+  }
+
+  if ((await runGit(["symbolic-ref", "HEAD", ref], { cwd })).code !== 0) fail("Could not select the configuration branch");
+  if (head.code !== 0) return; // The selected branch is unborn in an empty remote.
+
   const commit = head.stdout.trim();
   const options = await windowsCheckoutArgs(cwd, [commit]);
   const checkout = await runGit([...options, "read-tree", "--reset", "-u", commit], { cwd, timeoutMs });
   if (checkout.code !== 0) fail("git checkout failed");
+  if ((await runGit(["update-ref", ref, commit], { cwd })).code !== 0 ||
+      (await runGit(["branch", `--set-upstream-to=${remoteRef}`], { cwd })).code !== 0) {
+    fail("Could not set tracking for the configuration branch");
+  }
 }

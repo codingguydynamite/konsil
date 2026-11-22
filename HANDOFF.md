@@ -55,22 +55,22 @@ HARD RULES (never break):
 
 ### Release sign-off at T26 and T33
 
-The 2026-11-22 [test record](docs/CHECKLIST.md#test-record) covers the packaged
-extension in two isolated VS Code profiles, together with the real local model
-checks. `npm run check` passed all 283 tests on Windows and Ubuntu WSL. The Windows
-Electron activation and command smoke test passed, and `npm run package` produced
-`vsc-plugin-ai-konsylium-0.1.0.vsix` in the repository root. Packaging warns about
-missing repository and license metadata.
+T35 added the Activity Bar panel, branch selection, and file groups with reasons.
+Windows `npm run check` passed 292 tests and the Electron activation and command
+smoke test passed. `npm run package` produced `vsc-plugin-ai-konsylium-0.2.0.vsix`
+in the repository root. The VSIX installed in an isolated Windows profile and included
+the Activity Bar view and icon. Branch and connection tests used local bare Git
+remotes. Packaging warns about missing repository and license metadata.
 
 1. **T26 release sign-off.** A person must run the M1 section of
    [docs/CHECKLIST.md](docs/CHECKLIST.md) in two trusted VS Code workspaces. Record
    the human run before marking the checklist and T26 done. Pay particular attention
-   to Workspace Trust and the desktop Disconnect and reconnect flow. Agent verification
-   used isolated launches with Workspace Trust disabled and a separate harness for the
-   packaged Disconnect and reconnect handlers. The local model setup uses
-   [docs/LOCAL-LLM.md](docs/LOCAL-LLM.md) and `qwen2.5:3b-instruct`.
-2. **T33 platform sign-off.** Obtain an authorized private source repository and
-   GitHub access. This checkout has no source commit or remote. Run
+   to Workspace Trust, the branch and file groups in the Activity Bar panel, and the
+   desktop Disconnect and reconnect flow. The [previous test record](docs/CHECKLIST.md#test-record)
+   covers version 0.1.0. The local model setup uses [docs/LOCAL-LLM.md](docs/LOCAL-LLM.md)
+   and `qwen2.5:3b-instruct`.
+2. **T33 platform sign-off.** Verify GitHub access for the authorized source repository.
+   The source checkout now tracks `origin/main`. Run
    [.github/workflows/ci.yml](.github/workflows/ci.yml) on one source revision and
    verify successful hosted jobs on Windows, Linux, and macOS. Record the commit and
    workflow run before marking T33 done. The workflow scopes a synthetic Git identity

@@ -2,7 +2,7 @@
   "name": "vsc-plugin-ai-konsylium",
   "displayName": "Private AI Config Manager",
   "description": "Keeps AI coding-agent files in a private Git repository and syncs them between machines and developers.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "local",
   "engines": {
     "vscode": "^1.90.0"
@@ -23,8 +23,17 @@
     "Other"
   ],
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "privateAiConfig",
+          "title": "Private AI Config",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
     "views": {
-      "explorer": [
+      "privateAiConfig": [
         {
           "id": "privateAiConfig.status",
           "name": "Private AI Config"

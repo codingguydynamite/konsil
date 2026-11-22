@@ -85,7 +85,7 @@ export async function initializeEmptyRemote(
   // The push was rejected: someone else initialized the remote at the same
   // time. Delete the clone and clone again (SPEC §10.6).
   await fsp.rm(repo.repoDir, { recursive: true, force: true });
-  await cloneWorkingTree(url, repo.repoDir, LONG_TIMEOUT_MS);
+  await cloneWorkingTree(url, repo.repoDir, LONG_TIMEOUT_MS, repo.branchName);
   await applyCloneSetup(repo, identity);
   if (await remoteHasBranch(repo)) return;
   if (!(await tryInitializeAndPush(repo))) {

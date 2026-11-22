@@ -7,9 +7,9 @@ Use a shared test remote dedicated to the extension. When both workspaces are on
 ## M1 sync and review
 
 - [ ] Install the same packaged VSIX in A and B. Trust both workspaces. Use the default `exclude` ignore target.
-- [ ] In A, run **Private AI Config: Connect Repository** and connect to the test remote. Create a profile named `checklist` and link A to it. Then connect B to the same remote and link B to `checklist`.
+- [ ] In A, open **Private AI Config** with the document-and-lock icon in the Activity Bar. Choose **Connect Repository**, enter the test remote and choose its configuration branch. Create a profile named `checklist` and link A to it. Then connect B to the same remote and branch and link B to `checklist`. Confirm both panels show the selected branch and profile.
 - [ ] In A, create the untracked managed file `.codex/checklist.md` with one sentence, such as `Indent with the team default.` Run **Sync**, select the file's row to inspect the diff, then apply the plan.
-- [ ] In B, run **Pull** and apply the plan. Confirm the file matches A. Use **Show Status** and refresh **Private AI Config** in Explorer. Both profiles should show the linked profile, last sync, and no pending changes.
+- [ ] In B, run **Pull** and apply the plan. Confirm the file matches A. Use **Show Status** and refresh the **Private AI Config** view. Both panels should show the last sync, the test file under **Managed by Private AI Config**, and no pending changes.
 - [ ] Edit the same sentence in A and B before either syncs. Change A to `Use tabs for indentation.` and B to `Use four spaces for indentation.` Sync A, then start **Sync** in B and confirm the plan shows a content conflict.
 - [ ] In B, choose **Resolve manually**. Try **Use this file** with markers in the pending draft and verify that the editor offers another attempt. Remove the marker lines, save a resolution, and choose **Use this file** again. Verify the workspace file still contains B's original edit while the plan is open.
 - [ ] Apply the plan in B, then pull in A. Verify both contain the resolved text, the private remote contains that revision, and B's previous workspace file is present in the run's backup. Confirm the temporary draft for that run is gone.

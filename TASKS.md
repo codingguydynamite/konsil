@@ -363,3 +363,14 @@ executable-bit difference alone produces no change. CI is green on all three sys
 checklist: two machines or two VS Code profiles, connect, create profile, link, sync, concurrent
 edit with conflict, manual resolution, AI proposal with a real local model, consistency analysis,
 client `git status` stays clean, disconnect and reconnect.
+
+### T35 — Activity Bar panel and branch selection
+**Read:** SPEC §5, §7.6, §10.2, §10.6, §12.
+**Files:** `package.json`, `media/activity.svg`, `src/ui/tree*`, `src/ui/connect-repository.ts`,
+`src/git/branches.ts`, `README.md`.
+**Do:** contribute a dedicated native view and icon. Guide initial connection through the URL and
+branch selection. Show the connected branch and profile, group managed and skipped files, and
+give the reason each skipped file is outside sync.
+**Tests:** select and check out a non-default branch, initialize an empty remote on the chosen
+branch, handle absent and invalid branches, persist the selection, cancel safely, protect linked
+projects when switching sources, and check the status panel file groups.

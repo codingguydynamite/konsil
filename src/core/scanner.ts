@@ -19,10 +19,12 @@ interface ScanOptions {
   isTracked: (dest: DestPath) => boolean | Promise<boolean>;
 }
 
+export type WorkspaceSkipReason = "excluded" | "reserved-name" | "symlink" | "depth-limit" | "file-limit" | "client-owned" | "too-large";
+
 export async function scanWorkspace(root: string, options: ScanOptions) {
   const files = new Map<DestPath,{hash: Sha256; binary: boolean}>();
-  const skipped: {dest: DestPath; reason: string}[] = [];
-  const skip = (dest: string, reason: string) => { skipped.push({dest,reason}); };
+  const skipped: {dest: DestPath; reason: WorkspaceSkipReason}[] = [];
+  const skip = (dest: string, reason: WorkspaceSkipReason) => { skipped.push({dest,reason}); };
   const targets = [...options.patterns,...options.extraDests];
   for (const target of targets) validateDestPath(target.replace(/\/$/, ""));
   const extras = new Set(options.extraDests);

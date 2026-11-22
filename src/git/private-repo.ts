@@ -8,7 +8,8 @@
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { BlockReason } from "../core/types";
-import { runGit, validateRemoteUrl } from "./git";
+import { fail, runGit, validateRemoteUrl } from "./git";
+import { isBranchName } from "./branches";
 import { cloneWorkingTree } from "./windows-checkout";
 import {
   applyCloneSetup,
@@ -66,6 +67,13 @@ export class PrivateRepo {
     return Boolean(expectedUrl) && (await this.isCloned()) && (await this.originUrl()) === expectedUrl;
   }
 
+  async checkedOutBranch(): Promise<string | undefined> {
+    const result = await runGit(["symbolic-ref", "--quiet", "HEAD"], { cwd: this.dir });
+    const ref = result.stdout.trim();
+    const prefix = "refs/heads/";
+    return result.code === 0 && ref.startsWith(prefix) ? ref.slice(prefix.length) : undefined;
+  }
+
   /**
    * Connects to `url`: clones when no clone exists (or re-applies setup when
    * one does), applies the §10.2 clone setup, and initializes an empty
@@ -77,14 +85,23 @@ export class PrivateRepo {
    */
   async connect(url: string, identity?: GitIdentity): Promise<void> {
     validateRemoteUrl(url); // throws GitError(kind:'failed') when invalid
+    if (!(await isBranchName(this.branch))) fail("Invalid configuration branch");
     if (await this.isCloned()) {
       await applyCloneSetup(this, identity);
       return;
     }
-    await fsp.mkdir(path.dirname(this.dir), { recursive: true });
-    await cloneWorkingTree(url, this.dir, CLONE_TIMEOUT_MS);
-    await applyCloneSetup(this, identity);
-    await initializeEmptyRemote(this, url, identity);
+    const parent = path.dirname(this.dir);
+    await fsp.mkdir(parent, { recursive: true });
+    const staging = await fsp.mkdtemp(path.join(parent, "repo-connect-"));
+    try {
+      const clone = new PrivateRepo(path.join(staging, "repo"), this.branch);
+      await cloneWorkingTree(url, clone.repoDir, CLONE_TIMEOUT_MS, this.branch);
+      await applyCloneSetup(clone, identity);
+      await initializeEmptyRemote(clone, url, identity);
+      await fsp.rename(clone.repoDir, this.dir);
+    } finally {
+      await fsp.rm(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+    }
   }
 
   /**
@@ -103,10 +120,7 @@ export class PrivateRepo {
     }
 
     // 3. The current branch is the default branch.
-    const head = await runGit(["rev-parse", "--abbrev-ref", "HEAD"], {
-      cwd: this.dir,
-    });
-    if (head.code !== 0 || head.stdout.trim() !== this.branch) {
+    if (await this.checkedOutBranch() !== this.branch) {
       return "clone-wrong-branch";
     }
 

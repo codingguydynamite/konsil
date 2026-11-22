@@ -38,3 +38,4 @@ Use the [manual checklist](docs/CHECKLIST.md) to exercise sync across two worksp
 Use Node.js 24 and run `npm ci`, then `npm run check`.
 
 To run the activation smoke test, set `PACM_TEST_VSCODE` to the absolute path of a local VS Code desktop executable and run `npm run test:electron`. The smoke test launches an isolated VS Code profile.
+# konsil

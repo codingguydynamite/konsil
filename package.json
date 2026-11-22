@@ -1,0 +1,238 @@
+{
+  "name": "vsc-plugin-ai-konsylium",
+  "displayName": "Private AI Config Manager",
+  "description": "Keeps AI coding-agent files in a private Git repository and syncs them between machines and developers.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "categories": [
+    "Other"
+  ],
+  "contributes": {
+    "views": {
+      "explorer": [
+        {
+          "id": "privateAiConfig.status",
+          "name": "Private AI Config"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "privateAiConfig.refresh",
+          "when": "view == privateAiConfig.status",
+          "group": "navigation"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "privateAiConfig.connectRepository",
+        "title": "Connect Repository",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.disconnectRepository",
+        "title": "Disconnect Repository",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.createProfile",
+        "title": "Create Profile",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.linkProject",
+        "title": "Link Project",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.unlinkProject",
+        "title": "Unlink Project",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.sync",
+        "title": "Sync",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.pull",
+        "title": "Pull",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.showStatus",
+        "title": "Show Status",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.analyzeConsistency",
+        "title": "Analyze Consistency",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.setApiKey",
+        "title": "Set Api Key",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.openRepository",
+        "title": "Open Repository",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.refresh",
+        "title": "Refresh",
+        "icon": "$(refresh)",
+        "category": "Private AI Config"
+      }
+    ],
+    "configuration": {
+      "title": "Private AI Config",
+      "properties": {
+        "privateAiConfig.repositoryUrl": {
+          "type": "string",
+          "default": "",
+          "scope": "machine"
+        },
+        "privateAiConfig.defaultBranch": {
+          "type": "string",
+          "default": "main",
+          "scope": "machine"
+        },
+        "privateAiConfig.managedPatterns": {
+          "type": "array",
+          "default": [
+            "AGENTS.md",
+            "CLAUDE.md",
+            "GEMINI.md",
+            ".cursorrules",
+            ".windsurfrules",
+            ".clinerules",
+            ".github/copilot-instructions.md",
+            ".claude/",
+            ".codex/",
+            ".cursor/",
+            ".cline/"
+          ],
+          "scope": "machine",
+          "items": {
+            "type": "string"
+          }
+        },
+        "privateAiConfig.excludePatterns": {
+          "type": "array",
+          "default": [],
+          "scope": "machine",
+          "items": {
+            "type": "string"
+          }
+        },
+        "privateAiConfig.ignoreTarget": {
+          "type": "string",
+          "default": "exclude",
+          "scope": "machine",
+          "enum": [
+            "exclude",
+            "gitignore",
+            "none"
+          ]
+        },
+        "privateAiConfig.backupRetention": {
+          "type": "number",
+          "default": 10,
+          "scope": "machine",
+          "minimum": 0
+        },
+        "privateAiConfig.sync.maxRetries": {
+          "type": "number",
+          "default": 3,
+          "scope": "machine",
+          "minimum": 1
+        },
+        "privateAiConfig.ai.enabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine"
+        },
+        "privateAiConfig.ai.baseUrl": {
+          "type": "string",
+          "default": "",
+          "scope": "machine"
+        },
+        "privateAiConfig.ai.model": {
+          "type": "string",
+          "default": "",
+          "scope": "machine"
+        },
+        "privateAiConfig.ai.temperature": {
+          "type": "number",
+          "default": 0.1,
+          "scope": "machine"
+        },
+        "privateAiConfig.ai.timeoutSeconds": {
+          "type": "number",
+          "default": 120,
+          "scope": "machine",
+          "minimum": 1
+        },
+        "privateAiConfig.ai.maxContextTokens": {
+          "type": "number",
+          "default": 8000,
+          "scope": "machine",
+          "minimum": 1
+        },
+        "privateAiConfig.ai.analyzeAfterSync": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine"
+        },
+        "privateAiConfig.ai.includeProjectContext": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src test",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "build": "node esbuild.js",
+    "test:electron": "npm run build && node test/electron/run.mjs",
+    "package": "npm run build && vsce package --no-dependencies --no-rewrite-relative-links"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/vscode": "^1.90.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.15.0",
+    "prettier": "^3.10.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.73.0",
+    "vitest": "^5.1.1"
+  }
+}

@@ -1,0 +1,20 @@
+import { expect,it } from "vitest";
+import * as fs from "node:fs/promises";
+import { join } from "node:path";
+import { developer } from "../helpers/developer";
+import { rawClone,createRemote } from "../helpers/remote";
+it.each(["origin","override"] as const)("publishes inherited edits to the selected %s",async target=>{
+ const remote=await createRemote(), raw=await rawClone(remote);
+ for(const id of ["shared","one","two"])await raw.write("profiles/"+id+"/profile.json",JSON.stringify({version:1,description:"",extends:id==="shared"?[]:["shared"]}));
+ await raw.write("profiles/shared/files/AGENTS.md","base");await raw.commitAll("profiles");await raw.push();
+ const a=await developer("a",remote,"one"),b=await developer("b",remote,"two");await a.pull();await b.pull();
+ await a.write("AGENTS.md","edit");await a.write("CLAUDE.md","new");
+ a.ui.answer=()=>[{dest:"AGENTS.md",choice:"mine",target}];
+ expect((await a.engine.sync(a.project,"sync")).status).toBe("synced");await raw.pull();
+ const winning=target==="origin"?"shared":"one";
+ expect(await fs.readFile(join(raw.dir,"profiles",winning,"files/AGENTS.md"),"utf8")).toBe("edit");
+ expect(await fs.readFile(join(raw.dir,"profiles/one/files/CLAUDE.md"),"utf8")).toBe("new");
+ await b.pull();expect(await b.read("AGENTS.md")).toBe(target==="origin"?"edit":"base");
+ await a.write("AGENTS.md","review again");await a.pull();
+ expect(a.ui.plan?.items.find(i=>i.dest==="AGENTS.md")?.origin).toBe(winning);
+});

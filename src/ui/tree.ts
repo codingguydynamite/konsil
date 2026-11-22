@@ -1,0 +1,125 @@
+import * as vscode from "vscode";
+import { services, type Services } from "./services";
+import { preview } from "./sync-command";
+import { buildTreeModel, type TreeModel, type TreeNode } from "./tree-model";
+
+function activeFolder(): vscode.WorkspaceFolder | undefined {
+  const uri = vscode.window.activeTextEditor?.document.uri;
+  return uri && vscode.workspace.getWorkspaceFolder(uri);
+}
+
+async function loadTree(s: Services): Promise<TreeModel> {
+  const remote = s.settings.remote;
+  const connected = await s.repo.isConnectedTo(remote);
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  if (!folders.length) return buildTreeModel({ connected, remote });
+
+  const links = await s.state.listProjects({ readOnly: true });
+  const byUri = new Map(links.map((project) => [project.workspaceUri, project]));
+  const folder = activeFolder() ?? folders.find(({ uri }) => byUri.has(uri.toString())) ?? folders[0];
+  const workspaceUri = folder.uri.toString();
+  const project = byUri.get(workspaceUri);
+  if (!project || s.state.projectIdFor(workspaceUri) !== project.id) {
+    return buildTreeModel({ connected, remote });
+  }
+
+  try {
+    const view = connected ? await preview(s, folder.uri.fsPath, project) : undefined;
+    const baseline = view?.baseline ?? await s.state.readBaseline(project.id, { readOnly: true });
+    const lastSync = baseline.baseCommit
+      ? (await s.state.baselineUpdatedAt(project.id))?.toLocaleString()
+      : undefined;
+    const clientOwned = new Set([...view?.skipped ?? []].filter((dest) => view?.tracked.has(dest)));
+    return buildTreeModel({
+      connected,
+      remote,
+      project,
+      lastSync,
+      plan: view?.plan,
+      skipped: view?.skipped,
+      clientOwned,
+    });
+  } catch {
+    return buildTreeModel({ connected, remote, project, lastSync: "Unavailable", previewUnavailable: true });
+  }
+}
+
+class StatusTree implements vscode.TreeDataProvider<TreeNode>, vscode.Disposable {
+  private readonly change = new vscode.EventEmitter<void>();
+  readonly onDidChangeTreeData = this.change.event;
+  private model = buildTreeModel({ connected: false, remote: "" });
+  private generation = 0;
+
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly status: vscode.StatusBarItem,
+  ) {}
+
+  getChildren(node?: TreeNode): TreeNode[] {
+    return node ? node.children ?? [] : this.model.nodes;
+  }
+
+  getTreeItem(node: TreeNode): vscode.TreeItem {
+    const state = node.children?.length
+      ? vscode.TreeItemCollapsibleState.Collapsed
+      : vscode.TreeItemCollapsibleState.None;
+    const item = new vscode.TreeItem(node.label, state);
+    item.description = node.description;
+    if (node.command) item.command = { title: node.label, command: node.command };
+    return item;
+  }
+
+  async refresh(): Promise<void> {
+    const generation = ++this.generation;
+    let model: TreeModel;
+    try {
+      model = await loadTree(services(this.context));
+    } catch {
+      model = buildTreeModel({ connected: false, remote: "", previewUnavailable: true });
+    }
+    if (generation !== this.generation) return;
+
+    this.model = model;
+    if (model.statusText) {
+      this.status.text = model.statusText;
+      this.status.show();
+    } else {
+      this.status.hide();
+    }
+    this.change.fire();
+  }
+
+  dispose(): void {
+    ++this.generation;
+    this.change.dispose();
+  }
+}
+
+export function installTree(context: vscode.ExtensionContext): () => Promise<void> {
+  if (!vscode.window.registerTreeDataProvider || !vscode.window.createStatusBarItem) {
+    return async () => {};
+  }
+  const status = vscode.window.createStatusBarItem("privateAiConfig.profile", vscode.StatusBarAlignment.Left);
+  status.name = "Private AI Config";
+  status.command = "privateAiConfig.showStatus";
+  const tree = new StatusTree(context, status);
+  const refresh = () => tree.refresh();
+  let currentFolder = activeFolder()?.uri.toString();
+  context.subscriptions.push(
+    status,
+    tree,
+    vscode.window.registerTreeDataProvider("privateAiConfig.status", tree),
+    vscode.window.onDidChangeActiveTextEditor(() => {
+      const folder = activeFolder()?.uri.toString();
+      if (folder === currentFolder) return;
+      currentFolder = folder;
+      void refresh();
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => void refresh()),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("privateAiConfig")) void refresh();
+    }),
+  );
+  void refresh();
+  return refresh;
+}

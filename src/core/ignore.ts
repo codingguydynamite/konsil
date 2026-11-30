@@ -62,7 +62,7 @@ export async function listTracked(root:string):Promise<Set<string>>{
   return new Set(result.stdout.split("\0").filter(Boolean).map(validateDestPath));
 }
 
-export async function applyIgnore(root:string,target:"none"|"exclude"|"gitignore",entries:readonly string[],backupDir?:string){
+export async function applyIgnore(root:string,target:"none"|"exclude"|"gitignore",entries:readonly string[],backupDir?:string,confirmUpdate?:()=>Promise<boolean>){
   if(target==="none")return "unchanged";
   const prefix=await workspacePrefix(root);
   if(prefix===undefined)return "not-git";
@@ -91,6 +91,11 @@ export async function applyIgnore(root:string,target:"none"|"exclude"|"gitignore
   if(previous && !Buffer.from(text).equals(previous))throw new Error("Ignore file is not UTF-8");
   const next=updateBlock(text,entries);
   if(next===text)return "unchanged";
+  if(confirmUpdate){
+    if(!await confirmUpdate())return "unchanged";
+    const current=await readIfExists(path);
+    if(current===undefined ? previous!==undefined : !previous || !Buffer.from(current).equals(previous))throw new Error("Ignore file changed during confirmation");
+  }
   if(previous){
     const dir=backupDir??await fs.mkdtemp(join(tmpdir(),"pacm-ignore-backup-"));
     await fs.mkdir(dir,{recursive:true});

@@ -1,4 +1,5 @@
 import type { Choice, PlanItem, SyncPlan } from "../core/types";
+import { colleagueChanges } from "./conflict-labels";
 
 export function allowedChoices(item: PlanItem): Choice[] {
   if (!item.needsDecision) return [];
@@ -17,14 +18,18 @@ export function choiceLabel(item: PlanItem, choice: Choice): string {
     case "merged":
       return item.action === "MERGED" ? "Use clean merge" : "Resolve manually";
     case "mine":
-      if (item.action === "DELETE_IN_REPO" || item.conflictKind === "delete-modify") return "Publish deletion to repository";
-      if (item.action === "DELETE_IN_WORKSPACE" || item.conflictKind === "modify-delete") return "Keep workspace file and re-add it to repository";
+      if (item.conflictKind === "delete-modify") return "Keep your deletion and sync it";
+      if (item.conflictKind === "modify-delete") return "Keep your changes and re-add the file";
+      if (item.action === "DELETE_IN_REPO") return "Publish deletion to repository";
+      if (item.action === "DELETE_IN_WORKSPACE") return "Keep workspace file and re-add it to repository";
       if (item.action.endsWith("_REPO")) return "Publish workspace version";
-      return "Keep workspace version";
+      return "Keep your changes";
     case "theirs":
-      if (item.action === "DELETE_IN_WORKSPACE" || item.conflictKind === "modify-delete") return "Delete workspace file";
-      if (item.action === "DELETE_IN_REPO" || item.conflictKind === "delete-modify") return "Restore workspace file from repository";
-      return "Use repository version";
+      if (item.conflictKind === "modify-delete") return "Accept the colleague's deletion";
+      if (item.conflictKind === "delete-modify") return "Restore the file with colleague's changes";
+      if (item.action === "DELETE_IN_WORKSPACE") return "Delete workspace file";
+      if (item.action === "DELETE_IN_REPO") return "Restore workspace file from repository";
+      return "Use " + colleagueChanges.toLowerCase();
   }
 }
 

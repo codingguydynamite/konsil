@@ -71,7 +71,9 @@ class StatusTree implements vscode.TreeDataProvider<TreeNode>, vscode.Disposable
     item.description = node.description;
     item.tooltip = node.tooltip;
     if (node.icon) item.iconPath = new vscode.ThemeIcon(node.icon);
-    if (node.command) item.command = { title: node.label, command: node.command };
+    item.contextValue = node.contextValue;
+    if (node.command) item.command = { title: node.label, command: node.command, arguments: node.arguments };
+    if (node.arguments) item.id = JSON.stringify(node.arguments);
     return item;
   }
 
@@ -86,8 +88,13 @@ class StatusTree implements vscode.TreeDataProvider<TreeNode>, vscode.Disposable
     if (generation !== this.generation) return;
 
     this.model = model;
-    if (model.statusText) {
+    if (model.statusText && model.workspaceUri) {
       this.status.text = model.statusText;
+      this.status.command = {
+        command: "privateAiConfig.sync",
+        title: "Sync private configuration",
+        arguments: [model.workspaceUri],
+      };
       this.status.show();
     } else {
       this.status.hide();
@@ -107,7 +114,7 @@ export function installTree(context: vscode.ExtensionContext): () => Promise<voi
   }
   const status = vscode.window.createStatusBarItem("privateAiConfig.profile", vscode.StatusBarAlignment.Left);
   status.name = "Private AI Config";
-  status.command = "privateAiConfig.showStatus";
+  status.tooltip = "Sync private configuration with the repository";
   const tree = new StatusTree(context, status);
   const refresh = () => tree.refresh();
   let pendingRefresh: ReturnType<typeof setTimeout> | undefined;

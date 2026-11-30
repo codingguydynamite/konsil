@@ -374,3 +374,55 @@ give the reason each skipped file is outside sync.
 **Tests:** select and check out a non-default branch, initialize an empty remote on the chosen
 branch, handle absent and invalid branches, persist the selection, cancel safely, protect linked
 projects when switching sources, and check the status panel file groups.
+
+### T36 — Conflict resolution, file recovery, and Git sync checks
+**Read:** SPEC §5, §7.1–7.4, §8, §9, §12, §13, §15.
+**Files:** conflict and review UI, Activity Bar tree, ignore management, sync engine, settings, and VSIX manifest.
+**Do:** Native conflict editor with block navigation and resolution, guided recovery for files outside sync, and opt-in Git-triggered review or clean pull.
+**Tests:** Conflict marker parsing, block resolution and native review focus, safe recovery command quoting and nested Git paths, Git event classification, and real-Git checks for deferred and clean pulls.
+**Done:** npm run check, desktop activation smoke test, and an installable VSIX.
+
+### T37 — Line-by-line conflict comparison
+**Read:** SPEC §8, §12, §13, §15.
+**Files:** review UI, conflict editor, virtual documents, and desktop conflict coverage.
+**Do:** Show a labeled read-only diff with a route into Sync. Open a live VS Code diff alongside each editable conflict draft, update it when navigating, and offer comparisons with the last synced version.
+**Tests:** Preview-to-sync transition, live comparisons and focus retention, and desktop navigation between conflict blocks.
+**Done:** npm run check, desktop conflict smoke, and an installable patch VSIX.
+
+### T38 - Confirm and publish conflict resolutions
+**Read:** SPEC §7.1–7.4, §8.3, §12, §15.
+**Files:** sync command, review UI, README, and conflict publication tests.
+**Do:** Put an explicit confirmation in the conflict review once all required decisions are ready. Keep the review open when focus moves away and make the publication behavior clear for Sync and Pull.
+**Tests:** From an accepted draft, confirm publication through Sync, verify the backup and baseline, and run Sync again without reopening the conflict. Also verify that Pull applies the resolution locally.
+**Done:** npm run check and the desktop conflict publication test pass, and a patch VSIX is available.
+
+### T39 - Run two-way Sync from the status bar
+**Read:** SPEC §5.3, §6, §7.1-7.4, §8.3, §9, §12, §15.
+**Files:** Status bar and review UI, sync engine and command, ignore management, and README.
+**Do:** Run Sync for the workspace shown on the status bar. Integrate safe incoming changes,
+merge non-overlapping edits, and publish saved local changes in one action. Keep explicit
+review for decisions and confirmation for changes to the workspace `.gitignore`.
+**Tests:** Status bar at zero pending changes in a multi-folder workspace, remote-only changes
+and backups, local-only publication, clean merges, conflict cancellation, unsaved managed
+files, empty status preview, and confirmation for a changed `.gitignore` block.
+**Done:** npm run check passes and a patch VSIX is available.
+
+### T40 - Ignore duplicate commands and pause progress during decisions
+**Read:** SPEC §4, §7.1, §12, §15.
+**Files:** Command registration, Sync progress and review UI, file recovery, and Git checks.
+**Do:** Dismiss repeated commands silently while one is running. Honor the shared storage lock
+without a warning. Stop showing Sync progress during user decisions and keep explicit follow-up
+actions working inside the original command.
+**Tests:** Repeated Sync and other commands, contention with an automatic Git check, a shared
+lock, recovery waiting for Recheck, Resolve in Sync routing, and progress during conflict review.
+**Done:** npm run check passes and a patch VSIX is available.
+
+### T41 - Simplify the conflict view and restore it after editing
+**Read:** SPEC §8.2–8.3, §12, §15.
+**Files:** Conflict editor, block parsing, comparison, review UI, pending validation, and README.
+**Do:** Label the two conflict sides Your changes and Colleague's changes. Remove baseline
+comparisons and redundant editor actions. Keep the conflict visible when returning from Edit
+and retain draft edits and file selection when going back to sync review.
+**Tests:** Two-sided marker rendering and validation, Edit and Back with a changed draft, and
+reopening and explicitly applying the edited block.
+**Done:** npm run check passes and a patch VSIX is available.

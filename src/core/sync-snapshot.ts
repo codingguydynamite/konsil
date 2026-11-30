@@ -11,10 +11,11 @@ import type { StateStore } from "./state";
 
 export interface EngineSettings {
   workspaceRoot?:string; storage: string; remote: string; patterns: string[]; excludes: string[]; backupRetention?: number; maxRetries?: number;
+  hasUnsavedChanges?: (dest: string) => boolean;
 }
 export type Tracked = (dest:string)=>boolean|Promise<boolean>;
 export type SnapshotSkipReason = WorkspaceSkipReason | "profile-path";
-export const asText=(bytes:Uint8Array)=>Buffer.from(normalizeEol(bytes)).toString("utf8");
+const asText=(bytes:Uint8Array)=>Buffer.from(normalizeEol(bytes)).toString("utf8");
 
 export async function snapshot(root:string,repo:string,baseline:Baseline,profile:string,
   settings:EngineSettings,isTracked:Tracked,state:StateStore,skipped:Set<string>) {

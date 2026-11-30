@@ -1,38 +1,66 @@
 import * as v from "vscode";
 import { services } from "./ui/services";
-import { command, showBlocked } from "./ui/commands";
+import { command, handledCommands, showBlocked } from "./ui/commands";
 import { Blocked } from "./core/profile-ops";
 import { redact } from "./git/git";
 import { installDocuments } from "./ui/virtual-docs";
 import { installTree } from "./ui/tree";
+import { installConflictEditor } from "./ui/conflict-editor";
+import { installGitSync } from "./ui/git-sync";
+import { bringBackIntoSync } from "./ui/outside-sync";
+import { syncCommand } from "./ui/sync-command";
+import { validateDestPath } from "./core/paths";
 
 const treeChangingCommands = new Set([
   "connectRepository", "disconnectRepository", "createProfile", "linkProject", "unlinkProject", "sync", "pull",
+  "reviewConflict", "bringBackIntoSync",
 ]);
 
+function fileArguments(args: unknown[]): [string?, string?] {
+  const element = args[0];
+  const values: unknown[] = element && typeof element === "object" &&
+    "arguments" in element && Array.isArray(element.arguments) ? element.arguments : args;
+  return [typeof values[0] === "string" ? values[0] : undefined, typeof values[1] === "string" ? values[1] : undefined];
+}
+
 export function activate(ctx: v.ExtensionContext) {
+  let running = false;
+  async function runExclusive<T>(work: () => Promise<T>): Promise<T | undefined> {
+    if (running) return;
+    running = true;
+    try { return await work(); } finally { running = false; }
+  }
+
   installDocuments(ctx);
+  installConflictEditor(ctx);
   const refreshTree = installTree(ctx);
+  installGitSync(ctx, refreshTree, runExclusive);
   const log = v.window.createOutputChannel("Private AI Config");
   ctx.subscriptions.push(log);
-  for (const name of [
-    "connectRepository", "disconnectRepository", "createProfile", "linkProject", "unlinkProject",
-    "sync", "pull", "showStatus", "analyzeConsistency", "setApiKey", "openRepository", "refresh",
-  ]) {
-    ctx.subscriptions.push(v.commands.registerCommand("privateAiConfig." + name, async () => {
+  for (const name of [...handledCommands, "refresh", "reviewConflict", "bringBackIntoSync"] as const) {
+    ctx.subscriptions.push(v.commands.registerCommand("privateAiConfig." + name, (...args: unknown[]) => runExclusive(async () => {
       const s = services(ctx);
       log.appendLine(redact(name));
       try {
-        return await v.window.withProgress(
-          { location: v.ProgressLocation.Window, title: "Private AI Config" },
-          () => name === "refresh" ? refreshTree() : command(name, s),
-        );
+        const [uri, dest] = fileArguments(args);
+        if (name === "refresh") return await refreshTree();
+        if (name === "bringBackIntoSync") return await bringBackIntoSync(s, uri, dest);
+        if (name === "reviewConflict") {
+          return await syncCommand("sync", s, uri, dest === undefined ? undefined : validateDestPath(dest));
+        }
+        if (name === "sync" && uri !== undefined) return await syncCommand(name, s, uri);
+        return await command(name, s);
       } catch (error) {
-        if (error instanceof Blocked) await showBlocked(s, error.reason);
-        else await v.window.showErrorMessage("Private AI Config could not complete " + name + ". Check the repository connection and file permissions.");
+        try {
+          if (!(error instanceof Blocked)) throw error;
+          await showBlocked(s, error.reason);
+        } catch (failure) {
+          if (failure instanceof Blocked && failure.reason === "locked") return;
+          void v.window.showErrorMessage("Private AI Config could not complete " + name + ". Check the repository connection and file permissions.");
+        }
       } finally {
         if (treeChangingCommands.has(name)) void refreshTree();
       }
-    }));
+    })));
   }
 }

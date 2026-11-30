@@ -26,6 +26,8 @@ try {
     "extensions.autoUpdate": false,
     "extensions.autoCheckUpdates": false,
     "update.mode": "none",
+    "chat.disableAIFeatures": true,
+    "extensions.ignoreRecommendations": true,
   }), { flag: "wx" });
 
   const smoke = join(bundleDir, "smoke.cjs");
@@ -42,10 +44,17 @@ try {
     vscodeExecutablePath: executable,
     extensionDevelopmentPath: root,
     extensionTestsPath: smoke,
+    extensionTestsEnv: {
+      PACM_TEST_STORAGE: join(settingsDir, "globalStorage", "local.vsc-plugin-ai-konsylium"),
+      GIT_CONFIG_COUNT: "0",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: join(testRoot, "gitconfig"),
+    },
     launchArgs: [
       workspace,
       "--user-data-dir", userData,
       "--extensions-dir", extensions,
+      "--disable-extension", "github.copilot-chat",
     ],
   });
 } finally {

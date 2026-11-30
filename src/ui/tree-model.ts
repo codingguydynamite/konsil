@@ -1,3 +1,4 @@
+import { validateDestPath } from "../core/paths";
 import type { Action, Project, SyncPlan } from "../core/types";
 import type { SnapshotSkipReason } from "../core/sync-snapshot";
 
@@ -10,6 +11,8 @@ type Command =
   | "sync"
   | "pull"
   | "showStatus"
+  | "reviewConflict"
+  | "bringBackIntoSync"
   | "analyzeConsistency"
   | "openRepository"
   | "refresh";
@@ -19,6 +22,8 @@ export interface TreeNode {
   description?: string;
   children?: TreeNode[];
   command?: `privateAiConfig.${Command}`;
+  arguments?: string[];
+  contextValue?: string;
   expanded?: boolean;
   icon?: string;
   tooltip?: string;
@@ -27,6 +32,7 @@ export interface TreeNode {
 export interface TreeModel {
   nodes: TreeNode[];
   statusText?: string;
+  workspaceUri?: string;
 }
 
 interface TreeInput {
@@ -184,12 +190,27 @@ export function buildPanelModel(input: PanelInput): TreeModel {
     file.icon = "file";
     const dest = file.label;
     if (input.clientOwned?.has(dest) || input.skipped?.has(dest)) {
-      const reason = input.clientOwned?.has(dest) ? "client-owned" : input.skipReasons?.get(dest);
+      const reason = input.skipReasons?.get(dest) ?? (input.clientOwned?.has(dest) ? "client-owned" : undefined);
       file.description = reason ? skipLabels[reason] : "Skipped by sync";
       file.tooltip = `${dest}\n${file.description}`;
+      if (input.project && (reason === "client-owned" || reason === "excluded")) {
+        try {
+          file.arguments = [input.project.workspaceUri, validateDestPath(dest)];
+          file.command = "privateAiConfig.bringBackIntoSync";
+          file.contextValue = "outsideSync";
+        } catch {
+          // Unsupported paths remain visible with their skip reason.
+        }
+      }
       outside.push(file);
     } else {
       file.tooltip = `${dest}\n${file.description}`;
+      if (input.project && file.description === fileStates.CONFLICT) {
+        file.command = "privateAiConfig.reviewConflict";
+        file.arguments = [input.project.workspaceUri, dest];
+        file.contextValue = "syncConflict";
+        file.icon = "warning";
+      }
       managed.push(file);
     }
   }
@@ -201,8 +222,10 @@ export function buildPanelModel(input: PanelInput): TreeModel {
   ].filter(({ children }) => children.length);
   commands.icon = "tools";
   commands.expanded = true;
+  const sync = commands.children?.find((node) => node.command === "privateAiConfig.sync");
+  if (sync && input.project) sync.arguments = [input.project.workspaceUri];
   if (!input.connected) commands.children = commands.children?.filter((node) => node.command !== repository.command);
   if (project.command) commands.children = commands.children?.filter((node) => node.command !== project.command);
   if (input.branchMismatch) commands.children = commands.children?.filter((node) => node.command !== "privateAiConfig.showStatus");
-  return model;
+  return { ...model, workspaceUri: input.project?.workspaceUri };
 }

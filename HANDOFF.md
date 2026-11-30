@@ -53,33 +53,56 @@ HARD RULES (never break):
 
 ## NEXT STEP
 
-### Release sign-off at T26 and T33
+Run the full check in an environment that supports local Git transport, symlinks, and loopback HTTP. The repository cleanup passed build and 42 focused tests. The full check reported 86 failures before and after the cleanup. Address the outdated T41 fixtures with approval before removing the unused `ConflictBlock.base` field.
 
-T35 added the Activity Bar panel, branch selection, and file groups with reasons.
-Windows `npm run check` passed 292 tests and the Electron activation and command
-smoke test passed. `npm run package` produced `vsc-plugin-ai-konsylium-0.2.0.vsix`
-in the repository root. The VSIX installed in an isolated Windows profile and included
-the Activity Bar view and icon. Branch and connection tests used local bare Git
-remotes. Packaging warns about missing repository and license metadata.
+### Verify T41 conflict editing in desktop VS Code
+
+Install VSIX 0.3.5 in a test profile. Open a file with multiple conflicts, select Edit on a
+later block, type, and select Back to conflict. Check the same comparison and retained draft.
+Return to sync review, reopen the file, resolve the blocks, and publish with Apply and sync.
+Typecheck, lint, and 17 focused tests passed. The full check reproduced the 81 environment
+failures and five assertions for the previous conflict UI. QUESTIONS.md lists them. Desktop
+startup was denied by Windows. Full verification and updated assertions are required for sign-off.
+
+### Verify T40 command overlap and progress in desktop VS Code
+
+Install VSIX 0.3.4 in a test profile. During Sync, repeat Sync, Pull, and Refresh. Check that
+the first operation runs alone, extra commands are silent, and Sync works after it finishes.
+Check that progress pauses during conflict review and while recovery waits for Recheck. Verify
+that Resolve in Sync and the recovery Sync action still work. Typecheck, lint, and 13 focused
+tests passed. The full check reproduced 81 existing Windows environment failures and desktop
+startup was denied. Run `npm run check` and the desktop test where those fixtures are supported.
+
+### Verify T39 one-click Sync in desktop VS Code
+
+VSIX 0.3.3 runs two-way Sync from the status bar and the Activity Bar. Use two linked
+workspaces and a private test repository. Click the status bar at zero pending changes
+after publishing an incoming edit, then verify local-only publication, a clean merge,
+conflict review and publication, and an unsaved editor. Typecheck, lint, and the focused
+tests passed. The new integration tests fetch real Git commits from local bundles and
+simulate push by updating a local bare remote from a bundle. Run `npm run check` and the
+desktop test in an environment that supports the existing Git transport, symlink, and
+loopback fixtures before marking T39 done.
+
+### Verify T38 conflict publication in desktop VS Code
+
+VSIX 0.3.2 adds **Apply and sync** to the review after a conflict resolution is ready and
+**Apply to workspace** for Pull. The focused tests pass with a real local Git commit and
+simulated transport. The Windows sandbox blocked Git for Windows' local transport shell
+and desktop Electron startup. Run `npm run check` in an environment that can run the
+existing Git, symlink, and loopback fixtures. On Windows, set `PACM_TEST_VSCODE` to the local
+desktop Code.exe and run `npm run test:electron`. The added desktop test checks the workspace,
+the private remote, the backup, and the next Sync. Record the results before marking T38 done.
+
+### Earlier release sign-offs
 
 1. **T26 release sign-off.** A person must run the M1 section of
-   [docs/CHECKLIST.md](docs/CHECKLIST.md) in two trusted VS Code workspaces. Record
-   the human run before marking the checklist and T26 done. Pay particular attention
-   to Workspace Trust, the branch and file groups in the Activity Bar panel, and the
-   desktop Disconnect and reconnect flow. The [previous test record](docs/CHECKLIST.md#test-record)
-   covers version 0.1.0. The local model setup uses [docs/LOCAL-LLM.md](docs/LOCAL-LLM.md)
-   and `qwen2.5:3b-instruct`.
-2. **T33 platform sign-off.** Verify GitHub access for the authorized source repository.
-   The source checkout now tracks `origin/main`. Run
-   [.github/workflows/ci.yml](.github/workflows/ci.yml) on one source revision and
-   verify successful hosted jobs on Windows, Linux, and macOS. Record the commit and
-   workflow run before marking T33 done. The workflow scopes a synthetic Git identity
-   to the test step so the empty-remote integration test can commit on a clean runner.
+   [docs/CHECKLIST.md](docs/CHECKLIST.md) in two trusted VS Code workspaces and record
+   the run before marking T26 done. Include Workspace Trust, Disconnect and reconnect,
+   the selected branch in the Activity Bar, and the conflict draft through Apply. The
+   previous test record covers version 0.1.0.
+2. **T33 platform sign-off.** Run [.github/workflows/ci.yml](.github/workflows/ci.yml)
+   in the authorized source repository. Record the source commit and successful hosted
+   Windows, Linux, and macOS jobs before marking T33 done.
 
-To reproduce the Electron smoke test in Windows PowerShell, set
-`$env:PACM_TEST_VSCODE = Join-Path $env:LOCALAPPDATA 'Programs/Microsoft VS Code/Code.exe'`
-or use the actual desktop executable path, then run `npm run test:electron`.
-Run `npm run check` after any code fixes and rebuild the VSIX with
-`npm run package`.
-
-Update `PROGRESS.md` and this handoff once the sign-offs are complete.
+Update PROGRESS.md and this handoff when the sign-offs are complete.

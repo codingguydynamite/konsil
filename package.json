@@ -2,7 +2,7 @@
   "name": "vsc-plugin-ai-konsylium",
   "displayName": "Private AI Config Manager",
   "description": "Keeps AI coding-agent files in a private Git repository and syncs them between machines and developers.",
-  "version": "0.2.0",
+  "version": "0.3.5",
   "publisher": "local",
   "engines": {
     "vscode": "^1.90.0"
@@ -41,6 +41,16 @@
       ]
     },
     "menus": {
+      "view/item/context": [
+        {
+          "command": "privateAiConfig.reviewConflict",
+          "when": "view == privateAiConfig.status && viewItem == syncConflict"
+        },
+        {
+          "command": "privateAiConfig.bringBackIntoSync",
+          "when": "view == privateAiConfig.status && viewItem == outsideSync"
+        }
+      ],
       "view/title": [
         {
           "command": "privateAiConfig.refresh",
@@ -50,6 +60,16 @@
       ]
     },
     "commands": [
+      {
+        "command": "privateAiConfig.reviewConflict",
+        "title": "Review Conflict",
+        "category": "Private AI Config"
+      },
+      {
+        "command": "privateAiConfig.bringBackIntoSync",
+        "title": "Bring Back into Sync",
+        "category": "Private AI Config"
+      },
       {
         "command": "privateAiConfig.connectRepository",
         "title": "Connect Repository",
@@ -168,6 +188,18 @@
           "default": 10,
           "scope": "machine",
           "minimum": 0
+        },
+        "privateAiConfig.sync.afterGitChange": {
+          "type": "string",
+          "default": "off",
+          "scope": "machine",
+          "enum": ["off", "review", "pull"],
+          "enumDescriptions": [
+            "Run sync manually.",
+            "Check the private profile after a project Git commit or pull and offer Sync.",
+            "Pull clean additions and updates to already ignored files. Offer Sync for other changes."
+          ],
+          "description": "How Private AI Config responds to checked-out commits while VS Code is open."
         },
         "privateAiConfig.sync.maxRetries": {
           "type": "number",

@@ -192,7 +192,8 @@ Extra rules:
 - **Mass-deletion guard.** If at least 3 baseline files and at least half of all baseline files
   are absent in the workspace, set `plan.massDeletion = true` and turn every row-10 item into
   ADD_TO_WORKSPACE (restore). Reason: `git clean` or a fresh checkout of the client repo wipes
-  ignored files; that must not delete the team's configuration. The UI explains this.
+  ignored files; that must not delete the team's configuration. The review explains the restoration
+  when the plan includes items that need a decision.
 - "Foreign origin" = the file's origin is not the linked profile (it comes from an extended
   profile). Publishing a change to it affects other profiles, so it needs a decision (§7.3).
 
@@ -233,9 +234,12 @@ already in the workspace, so a failed or rejected push loses nothing.
 1. Read baseline, scan the workspace (§5), resolve the effective profile files at T.
 2. Build the plan (§6). For row 9 run the merge (§8).
 3. If the plan has no items other than NONE: skip to step 7.
-4. Review. Call `ui.review(plan, conflicts)` once.
-   - Round 1: always, when the plan is non-empty.
-   - Later rounds: only when the plan contains an item that needs a decision.
+4. Review. Call `ui.review(plan, conflicts)` for a changed plan on round 1, or when a later
+   round contains an item that needs a decision.
+   - The **Sync** command automatically applies additions, updates, and clean merges that need
+     no decision. Its review lists only items that require a decision.
+   - The **Pull** command shows the pending changes for review, including local changes it
+     will leave in the workspace.
    - The UI returns one `Decision` for every item that needs one, or `undefined` for cancel.
      Cancel: nothing has been written; return `cancelled`.
 5. Decisions use one vocabulary for every item kind:
@@ -253,8 +257,16 @@ already in the workspace, so a failed or rejected push loses nothing.
 7. Write the baseline: `baseCommit = T`; for every non-skipped dest present in R, entry =
    `{hash(R), origin}`; non-skipped dests absent in R get no entry. Store blobs.
 
-After this step, every non-skipped difference between workspace and baseline is a local change
+After a manual PULL, every non-skipped difference between workspace and baseline is a local change
 that the user has seen in the review.
+
+When enabled, a project Git commit change on the same checked-out branch starts a check through
+the same lock and clone preflight. A check fetches and plans without writing workspace files or
+baseline state. In the separate auto-pull mode, a plan may apply only if a baseline exists,
+at least one item changes, and every changing item is a clean remote addition or update to an
+already Git-ignored path. Changing checkout, in-progress Git state, unsaved workspace editors,
+or any other plan action defers to manual Sync. Automatic operations use the same backup and
+write verification, and never publish.
 
 ### 7.3 PUSH step
 
@@ -337,9 +349,18 @@ UPDATE_REPO with warnings or foreign origin, `mine` publishes and `skip` leaves 
 ### 8.3 Manual edit
 
 The marker file is written to `pending/<projectId>/<runId>/<dest>` and opened in an editor.
-The user then chooses "Use this file". It is accepted only if no line starts with `<<<<<<< `
-or `>>>>>>> `; for `.json` it must also parse. Nothing in the workspace changes before the
-whole review is confirmed.
+The native resolver labels the two sides **Your changes** and **Colleague's changes**. The baseline
+continues to drive three-way merging. The draft and comparison show the two current sides.
+The editor opens at the first conflict and shows a line diff beside the draft. Navigation and
+per-block decisions advance the comparison. Edit keeps the conflict markers until the user
+chooses **Use edited changes**. **Back to conflict** restores the same comparison and retains
+the draft edits. **Back to sync review** saves the pending draft and keeps the selected file active.
+Text conflicts without parsed hunks use a full-file draft. Binary and deletion conflicts use
+file-level decisions. The user chooses "Use this file" to validate the saved result. Remaining
+conflict markers are rejected, and a `.json` draft must parse. The workspace changes only after
+the whole review is confirmed. Once all required decisions are ready, the review puts the
+confirmation first in the list. Sync shows **Apply and sync** to apply and publish the changes.
+Pull shows **Apply to workspace** and leaves publication for a later Sync.
 
 ---
 
@@ -369,6 +390,9 @@ Goal: managed files do not show up in the client repository's `git status`.
   never changed. Removing the block removes the markers too.
 - Workspace is not a Git repository: do nothing and report it once.
 - Ignore rules are a convenience. A user can still force-add a file; the README says so.
+- Outside-sync rows offer guidance for configured exclusions and tracked files. The tracked-file
+  action can copy a user-run Git command, recheck eligibility, and ask for confirmation before
+  installing the configured ignore block. History rewrites are a separate user-managed workflow.
 
 ---
 
@@ -542,6 +566,8 @@ Commands (prefix `privateAiConfig.`):
 | `sync` | `sync(project, 'sync')` |
 | `pull` | `sync(project, 'pull')` |
 | `showStatus` | compute the plan without writing anything and show it |
+| `reviewConflict` | open a conflict from the Activity Bar in a fresh sync review |
+| `bringBackIntoSync` | guide the user through making an outside-sync path eligible |
 | `analyzeConsistency` | §11.4 |
 | `setApiKey` | store or clear the AI key |
 | `openRepository` | open the clone folder in a new window |
@@ -550,16 +576,26 @@ Commands (prefix `privateAiConfig.`):
 There is no separate `push` command: publishing always integrates the remote first, which is
 what `sync` does.
 
+Clicking the status bar item starts Sync for the workspace folder shown, even with zero changes
+in the local preview. Sync and Pull ask the user to save unsaved managed text documents first.
+Additional commands and automatic Git checks are ignored while the extension host is handling an
+operation. The storage lock also protects separate VS Code windows. Lock contention is silent in
+the UI. Actions offered by the active command, such as Resolve in Sync, continue that operation.
+
 Review UI (native only, no Webview):
 
-- Plan: a QuickPick list, one row per item (`action  dest  [warnings]`); selecting a row opens
+- Plan: a QuickPick list with rows for items that need review (`action  dest  [warnings]`); selecting a row opens
   `vscode.diff` between the two relevant versions (virtual documents from a
   `TextDocumentContentProvider`). Buttons: Apply / Cancel.
-- Item that needs a decision: a QuickPick with the choices allowed by §8.2 plus "Ask AI" when
-  enabled and the item has hunks.
+- A selected conflict opens the native draft editor and line diff (§8.3) or file-level choices.
+  Show Status opens a labeled read-only diff with a Resolve in Sync action that starts a fresh
+  sync review.
+- Other decisions use a QuickPick. "Ask AI" remains available for eligible text conflicts.
 - AI proposal: `vscode.diff` (Local ↔ Proposed), explanations in a read-only Markdown document,
   then Accept / Edit / Reject. Edit opens the pending file (§8.3).
-- Long operations run inside `vscode.window.withProgress`.
+- The status preview and Sync show progress while working. Sync pauses the progress indicator
+  while waiting for review decisions or confirmation of a workspace `.gitignore` change.
+  The file recovery action can wait for Recheck without a progress indicator.
 
 The "Private AI Config" Activity Bar icon opens the native tree view. It shows the repository
 address without authentication details, connection and branch, project profile and last sync,
@@ -570,7 +606,7 @@ linked profiles and baselines. Unlink linked projects before changing the config
 
 Settings (prefix `privateAiConfig.`): `repositoryUrl` "", `defaultBranch` "main",
 `managedPatterns` (§5.1), `excludePatterns` [], `ignoreTarget` "exclude", `backupRetention` 10,
-`sync.maxRetries` 3, `ai.enabled` false, `ai.baseUrl` "", `ai.model` "", `ai.temperature` 0.1,
+`sync.maxRetries` 3, `sync.afterGitChange` "off" (also "review" and "pull"), `ai.enabled` false, `ai.baseUrl` "", `ai.model` "", `ai.temperature` 0.1,
 `ai.timeoutSeconds` 120, `ai.maxContextTokens` 8000, `ai.analyzeAfterSync` false,
 `ai.includeProjectContext` false.
 

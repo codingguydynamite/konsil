@@ -12,15 +12,14 @@ import { atomicWrite, readIfExists, removeIfExists } from "./fsx";
 
 // --- Zod schemas (SPEC §4: every JSON file is validated on read and write) ---
 
-export const ProjectSchema = z.object({
+const ProjectSchema = z.object({
   id: z.string(),
   workspaceUri: z.string(),
   profileId: z.string(),
   linkedAt: z.string(),
 });
 
-export type ProjectsFile = z.infer<typeof ProjectsFileSchema>;
-export const ProjectsFileSchema = z.record(z.string(), ProjectSchema);
+const ProjectsFileSchema = z.record(z.string(), ProjectSchema);
 
 const Sha256Schema = z
   .string()
@@ -42,7 +41,7 @@ const DestPathKey = z
     }
   }, "invalid dest path");
 
-export const BaselineSchema = z.object({
+const BaselineSchema = z.object({
   version: z.literal(1),
   projectId: z.string(),
   profileId: z.string(),

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import * as vscode from "vscode";
+import { testConflictFlow } from "./conflict-flow";
 
 const commandNames = [
   "connectRepository",
@@ -14,6 +15,9 @@ const commandNames = [
   "setApiKey",
   "openRepository",
   "refresh",
+  "reviewConflict",
+  "bringBackIntoSync",
+  "conflictEditorAction",
 ];
 
 export async function run(): Promise<void> {
@@ -26,4 +30,5 @@ export async function run(): Promise<void> {
     const id = "privateAiConfig." + name;
     assert.ok(commands.includes(id), id + " is registered");
   }
+  await testConflictFlow();
 }

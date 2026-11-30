@@ -14,9 +14,14 @@ import {folder,type Services} from "./services";
 const ui=v.window;
 const config=()=>v.workspace.getConfiguration("privateAiConfig");
 
+export const handledCommands = [
+  "connectRepository", "disconnectRepository", "createProfile", "linkProject", "unlinkProject",
+  "sync", "pull", "showStatus", "analyzeConsistency", "setApiKey", "openRepository",
+] as const;
+
 export async function showBlocked(s:Services,reason:BlockReason){
- const messages:Record<BlockReason,string>={
-  "locked":"Another Private AI Config operation is running. Try again after it finishes.",
+ if(reason==="locked")return;
+ const messages:Record<Exclude<BlockReason,"locked">,string>={
   "not-connected":"Connect a private repository to continue.",
   "not-linked":"Link this workspace folder to a profile to continue.",
   "clone-busy":"Finish the merge or rebase in the private clone to continue.",
@@ -30,9 +35,11 @@ export async function showBlocked(s:Services,reason:BlockReason){
   "not-connected":["Connect"],"not-linked":["Link project"],"clone-busy":["Open repository"],
   "clone-wrong-branch":["Open repository"],"clone-dirty":["Open repository","Back up and discard"],
   "clone-unpushed":["Retry push","Discard local commits"]};
- const action=await ui.showWarningMessage(messages[reason],...(actions[reason]??[]));
- if(action==="Connect")return v.commands.executeCommand("privateAiConfig.connectRepository");
- if(action==="Link project")return v.commands.executeCommand("privateAiConfig.linkProject");
+ const choices=actions[reason];
+ if(!choices){void ui.showWarningMessage(messages[reason]);return;}
+ const action=await ui.showWarningMessage(messages[reason],...choices);
+ if(action==="Connect")return connectRepository(s);
+ if(action==="Link project")return command("linkProject",s);
  if(action==="Open repository")return openRepo(s);
  if(!action)return;
  if(action==="Discard local commits" && await ui.showWarningMessage("Archive the local clone and reconnect? Workspace files stay in place and can be published in the next sync.",{modal:true},"Discard")!=="Discard")return;
@@ -48,7 +55,7 @@ export async function showBlocked(s:Services,reason:BlockReason){
  });
 }
 function openRepo(s:Services){return v.commands.executeCommand("vscode.openFolder",v.Uri.file(s.repo.repoDir),true);}
-export async function command(name:string,s:Services){
+export async function command(name:typeof handledCommands[number],s:Services){
  const {settings,repo,state,storage}=s;
  switch(name){
  case "sync":case "pull":case "showStatus":return syncCommand(name,s);
@@ -79,7 +86,7 @@ export async function command(name:string,s:Services){
      const reason=await repo.preflight(settings.remote);if(reason)throw new Blocked(reason);
      const id=await ui.showQuickPick(await listProfiles(repo.repoDir),{placeHolder:"Link this workspace folder to a profile"});if(!id)return;
      await linkProject(storage,state,repo,uri,id);
-     if(await ui.showInformationMessage("Project linked. Sync now?","Sync")==="Sync")await v.commands.executeCommand("privateAiConfig.sync");
+     if(await ui.showInformationMessage("Project linked. Sync now?","Sync")==="Sync")await syncCommand("sync",s,uri);
    }else{
      const p=(await state.listProjects()).find(p=>p.workspaceUri===uri);if(!p)throw new Blocked("not-linked");
      const answer=await ui.showWarningMessage("Unlink this project? Workspace files stay in place.",{modal:true},"Keep ignore block","Remove ignore block");
@@ -88,6 +95,5 @@ export async function command(name:string,s:Services){
    }
    return;
  }
- default:return ui.showInformationMessage("Private AI Config: "+name+" is not implemented yet.");
  }
 }

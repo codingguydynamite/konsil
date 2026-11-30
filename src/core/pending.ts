@@ -24,14 +24,18 @@ export async function writePending(dir: string, dest: string, markerText: string
 export async function readResolved(dir: string, dest: string): Promise<Uint8Array> {
   const bytes = await readIfExists(await resolveInside(dir, dest));
   if (!bytes) throw new PendingResolutionError("The pending file is missing. Save it before using it.");
+  validateResolution(dest, bytes);
+  return bytes;
+}
+
+export function validateResolution(dest: string, bytes: Uint8Array): void {
   const text = Buffer.from(bytes).toString("utf8");
-  if (/^(?:<<<<<<< |>>>>>>> )/m.test(text)) {
+  if (/^(?:<{7} |>{7} |<{15} |\|{15} Last synced version|={15} (?:Private profile|Colleague's changes)|>{15} End conflict)/m.test(text)) {
     throw new PendingResolutionError("The pending file still contains conflict markers.");
   }
   if (dest.toLowerCase().endsWith(".json") && !isValidJson(text)) {
     throw new PendingResolutionError("The pending file contains invalid JSON.");
   }
-  return bytes;
 }
 
 /** Remove an isolated pending run directory. */

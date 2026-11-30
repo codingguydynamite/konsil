@@ -7,7 +7,12 @@ import { contentHash } from "./hash";
 import type { DestPath, Sha256 } from "./types";
 
 export interface WorkspaceOp {dest: DestPath; write?: Uint8Array; delete?: true; expectHash?: Sha256}
-interface ApplyContext {projectBackupDir: string; runId: string; patterns: readonly string[]}
+interface ApplyContext {
+  projectBackupDir: string;
+  runId: string;
+  patterns: readonly string[];
+  verifyBeforeWrite?: (op: WorkspaceOp) => Promise<void>;
+}
 
 export async function applyToWorkspace(root: string,ops: WorkspaceOp[],ctx: ApplyContext):
  Promise<{applied: DestPath[]; failed?: {dest: DestPath; error: string}}> {
@@ -23,9 +28,11 @@ export async function applyToWorkspace(root: string,ops: WorkspaceOp[],ctx: Appl
         const handle = await fs.open(temporary,"wx",0o600);
         try {
           try { await handle.writeFile(op.write); } finally { await handle.close(); }
+          await ctx.verifyBeforeWrite?.(op);
           await fs.rename(temporary,target);
         } finally { await removeIfExists(temporary); }
       } else {
+        await ctx.verifyBeforeWrite?.(op);
         await removeIfExists(target);
         const managed = ctx.patterns.filter(p=>p.endsWith("/") && op.dest.startsWith(p)).sort((a,b)=>a.length-b.length)[0];
         if (managed) await removeEmptyParents(target,dirname(resolve(root,validateDestPath(managed.slice(0,-1)))));

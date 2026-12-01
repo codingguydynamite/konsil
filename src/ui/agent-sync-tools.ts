@@ -20,6 +20,7 @@ const readInput = workspace.extend({
 });
 const applyInput = workspace.extend({
   planId,
+  allowPartial: z.boolean().optional(),
   decisions: z.array(z.object({
     dest: z.string().min(1),
     choice: z.enum(["mine", "theirs", "merged", "skip"]),
@@ -108,8 +109,9 @@ async function read(target: Target, input: z.infer<typeof readInput>, token: vsc
   if (!conflict) return { status: "not-a-conflict" };
   const details = conflictDetails(conflict, input.hunk, input.offset ?? 0);
   if (details.status !== "conflict") return details;
-  if (!await authorizeChatContent(token)) return { status: "content-access-denied" };
-  return details;
+  const allowed = await authorizeChatContent(token);
+  if (token.isCancellationRequested) return { status: "cancelled" };
+  return allowed ? details : { status: "content-access-denied" };
 }
 
 async function apply(target: Target, input: z.infer<typeof applyInput>, token: vscode.CancellationToken, refresh: () => void) {
@@ -117,6 +119,7 @@ async function apply(target: Target, input: z.infer<typeof applyInput>, token: v
   let approved = false;
   let needsNewPlan = false;
   let confirmedChanges = false;
+  let blockedConflicts: string[] | undefined;
   try {
     const result = await services.engine(root, {
       async review(plan, conflicts) {
@@ -125,9 +128,25 @@ async function apply(target: Target, input: z.infer<typeof applyInput>, token: v
           needsNewPlan = true;
           return;
         }
-        const decisions = prepareDecisions(plan, conflicts, project.profileId, input.decisions);
+        const proposed = new Map(input.decisions.map(({ dest, choice }) => [dest, choice]));
         const changes = plan.items.filter(({ action }) => action !== "NONE");
-        if (changes.length && !approved) {
+        const pendingConflicts = changes.filter(({ action, dest }) => {
+          const choice = proposed.get(dest);
+          return action === "CONFLICT" && (choice === undefined || choice === "skip");
+        }).map(({ dest }) => dest);
+        const partial = pendingConflicts.length > 0;
+        if (partial && !input.allowPartial) {
+          blockedConflicts = pendingConflicts;
+          return;
+        }
+
+        const decisions = prepareDecisions(plan, conflicts, project.profileId, input.decisions);
+        const changeCount = changes.filter(({ dest }) => proposed.get(dest) !== "skip").length;
+        if (partial && changeCount === 0) {
+          blockedConflicts = pendingConflicts;
+          return;
+        }
+        if (changeCount > 0 && !approved) {
           const byPath = new Map(decisions.map((decision) => [decision.dest, decision]));
           const details = changes.flatMap((item) => {
             const decision = byPath.get(item.dest);
@@ -137,20 +156,25 @@ async function apply(target: Target, input: z.infer<typeof applyInput>, token: v
               : decision.target === "override" ? project.profileId : undefined;
             return [item.dest + " — " + label + (profile ? " (" + profile + ")" : "")];
           });
-          const consent = await vscode.window.showWarningMessage(
-            "Apply the sync plan and push Private AI Config changes?",
-            { modal: true, detail: `Profile ${project.profileId}, branch ${services.settings.branch}. ${changes.length} changed files.\n${details.join("\n")}` },
-            "Apply and sync",
-          );
-          if (consent !== "Apply and sync" || token.isCancellationRequested) return;
+          const button = partial ? "Sync remaining changes" : "Apply and sync";
+          const question = partial ? "Leave these conflicts pending and sync the remaining Private AI Config changes?"
+            : "Apply the sync plan and push Private AI Config changes?";
+          const count = `${changeCount} changed ${changeCount === 1 ? "file" : "files"}`;
+          const consent = await vscode.window.showWarningMessage(question,
+            { modal: true, detail: `Profile ${project.profileId}, branch ${services.settings.branch}. ${count}.\n${details.join("\n")}` },
+            button);
+          if (consent !== button || token.isCancellationRequested) return;
           approved = true;
         }
-        confirmedChanges ||= changes.length > 0;
+        confirmedChanges ||= changeCount > 0;
         return decisions;
       },
     }).sync(project, "sync", { reviewEveryRound: true });
 
     if (needsNewPlan) return { status: "stale-plan", workspaceMayHaveChanged: confirmedChanges, skipped: result.status === "cancelled" ? result.skipped : [] };
+    if (blockedConflicts) {
+      return { status: "conflicts-pending", conflicts: blockedConflicts };
+    }
     if (result.status === "blocked" || result.status === "cancelled") return result;
     try {
       if (!token.isCancellationRequested) await updateIgnore(services, root, project, new SyncProgress("Syncing private configuration"));

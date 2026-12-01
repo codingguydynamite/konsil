@@ -466,6 +466,10 @@ already contain the selected branch.
 VS Code Chat agents use the selected Chat model. The extension's tools prepare a fresh sync
 plan, read individual conflict hunks, and apply decisions through the sync engine. The apply
 tool revalidates the plan and asks the user to confirm the batch before writing or publishing.
+A full Chat sync requires a resolution for every conflict. Partial Chat sync requires an explicit
+skip decision for every unresolved conflict, at least one remaining change, and confirmation
+with **Sync remaining changes**. Skipped conflicts stay pending. Report a workspace pull when
+the engine verified at least one workspace write or deletion.
 
 Text resolutions replace conflict hunks, preserve clean segments, and pass the marker and JSON
 checks used by the pending editor. Conflicts with binary content or detected credentials use
@@ -475,7 +479,8 @@ file-level decisions or manual review.
 
 The read tool shares conflict text only after the user opts in via `chat.shareConflictContent`.
 This permission covers the selected model and its provider and applies across model changes.
-Users can revoke it in Settings.
+Users can grant or revoke it in Settings. When access is declined, users can retry the read and
+select **Allow**, or resolve the conflict through **Sync** in the Private AI Config sidebar.
 
 ---
 

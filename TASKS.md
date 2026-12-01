@@ -463,3 +463,13 @@ suites along with obsolete and redundant unit cases.
 **Tests:** Chat conflict sharing and sync approval, merge decisions, safe workspace writes,
 and path guards with simulated symlinks.
 **Done:** npm run check passes and the VSIX is available.
+
+### T47 - Stop agent sync when conflicts remain unresolved
+**Read:** SPEC §7.1, §7.4, §8.2, §11.
+**Files:** Agent tools and manifest, sync engine, help text, and unit tests.
+**Do:** Explain how to grant Chat access or resolve the file manually. Stop a full Chat sync
+when a conflict has no resolution. Allow partial sync only with explicit skips and a separate
+confirmation for the remaining changes. Report a pull only when workspace writes were applied.
+**Tests:** Cancelled reads, skipped or omitted conflicts, confirmed partial sync, and engine
+results with and without applied workspace writes.
+**Done:** npm run check passes and a patch VSIX is available.

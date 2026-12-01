@@ -71,14 +71,16 @@ export class SyncEngine {
   private run(project:Project,mode:"pull"|"sync",check?:GitChangeCheck,reviewEveryRound=false):Promise<SyncResult>{
     return this.withReadyRepo<SyncResult>(project,async()=>{
       const skipped=new Set<string>();
+      let workspaceChanged=false;
       for(let round=0;round<(this.settings.maxRetries??3);round++){
         const tip=await this.repo.fetchAndFastForward();
         if(typeof tip!=="string")return tip;
         const choices=new Map<string,PublishChoice>();
         const result=await this.pull(project,tip,skipped,round===0,choices,check,reviewEveryRound);
         if(mode==="pull" || result.status==="cancelled")return result;
+        workspaceChanged ||= result.status==="pulled";
         const outcome=await publish(this.repo,this.state,project,tip,choices,skipped,this.isTracked,this.settings.workspaceRoot);
-        if(outcome==="empty")return result;
+        if(outcome==="empty")return workspaceChanged && result.status==="up-to-date" ? {...result,status:"pulled"} : result;
         if(outcome!=="retry")return outcome;
       }
       const latest=await this.repo.fetchAndFastForward();
@@ -153,7 +155,7 @@ export class SyncEngine {
     }
     await this.state.writeBaseline({...baseline,profileId:project.profileId,baseCommit:tip,files});
     await pruneBackups(projectBackupDir,this.settings.backupRetention??10);
-    return {status:changed?"pulled":"up-to-date",commit:tip,skipped:[...skipped]};
+    return {status:result.applied.length?"pulled":"up-to-date",commit:tip,skipped:[...skipped]};
   }
 
   private assertSaved(dest: string): void {

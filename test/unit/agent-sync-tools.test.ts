@@ -8,7 +8,7 @@ type Tool = {
   invoke(options: { input: object }, token: CancellationToken): Promise<{ content: TextPart[] }>;
 };
 const mocks = vi.hoisted(() => ({
-  register: vi.fn(), confirm: vi.fn(), settings: vi.fn(), services: vi.fn(),
+  register: vi.fn(), confirm: vi.fn(), settings: vi.fn(), services: vi.fn(), updateIgnore: vi.fn(),
 }));
 const workspaceUri = "file:///workspace";
 vi.mock("vscode", () => ({
@@ -23,9 +23,10 @@ vi.mock("vscode", () => ({
   },
 }));
 vi.mock("../../src/ui/services", () => ({ services: mocks.services }));
-vi.mock("../../src/ui/sync-command", () => ({ updateIgnore: vi.fn() }));
+vi.mock("../../src/ui/sync-command", () => ({ updateIgnore: mocks.updateIgnore }));
 
-it("gates conflict text and writing on separate decisions", async () => {
+function setup(incomingFile = false) {
+  vi.resetAllMocks();
   const dest = "AGENTS.md";
   const conflict: ConflictData = {
     dest, kind: "content", local: Buffer.from("local\n"), remote: Buffer.from("remote\n"),
@@ -34,6 +35,11 @@ it("gates conflict text and writing on separate decisions", async () => {
   const plan: SyncPlan = { massDeletion: false, items: [{
     dest, origin: "main", action: "CONFLICT", conflictKind: "content", needsDecision: true, warnings: [],
   }] };
+  if (incomingFile) {
+    plan.items.push({
+      dest: "WORKFLOW.md", origin: "main", action: "ADD_TO_WORKSPACE", needsDecision: false, warnings: [],
+    });
+  }
   const values = new Map<string, boolean>();
   const update = vi.fn((name: string, value: boolean) => { values.set(name, value); });
   const write = vi.fn();
@@ -52,12 +58,16 @@ it("gates conflict text and writing on separate decisions", async () => {
     }),
   });
   installAgentSyncTools({ subscriptions: [] } as unknown as ExtensionContext, (work) => work(), vi.fn());
-  const invoke = async (name: string, input: object) => {
+  const invoke = async (name: string, input: object, token = { isCancellationRequested: false }) => {
     const tool = mocks.register.mock.calls.find(([id]) => id === `privateAiConfig_${name}`)?.[1] as Tool;
-    const result = await tool.invoke({ input }, { isCancellationRequested: false } as CancellationToken);
+    const result = await tool.invoke({ input }, token as CancellationToken);
     return JSON.parse(result.content[0].value) as { status: string; planId?: string };
   };
+  return { dest, invoke, update, write };
+}
 
+it("gates conflict text and writing on separate decisions", async () => {
+  const { dest, invoke, update, write } = setup();
   const { planId } = await invoke("planSync", {});
   const read = { planId, dest, hunk: 1 };
   expect(await invoke("readConflict", read)).toEqual({ status: "content-access-denied" });
@@ -71,4 +81,56 @@ it("gates conflict text and writing on separate decisions", async () => {
   mocks.confirm.mockResolvedValueOnce("Apply and sync");
   expect(await invoke("applySync", apply)).toMatchObject({ status: "synced" });
   expect(write).toHaveBeenCalledExactlyOnceWith([{ dest, choice: "mine" }]);
+});
+
+it("reports cancellation when a conflict read is interrupted during consent", async () => {
+  const { dest, invoke, update } = setup();
+  const { planId } = await invoke("planSync", {});
+  const token = { isCancellationRequested: false };
+  mocks.confirm.mockImplementationOnce(async () => {
+    token.isCancellationRequested = true;
+    return "Allow";
+  });
+  expect(await invoke("readConflict", { planId, dest, hunk: 1 }, token)).toEqual({ status: "cancelled" });
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("keeps skipped or omitted conflicts pending before applying other files", async () => {
+  const { dest, invoke, write } = setup(true);
+  const { planId } = await invoke("planSync", {});
+  for (const decisions of [[], [{ dest, choice: "skip" }]]) {
+    expect(await invoke("applySync", { planId, decisions })).toMatchObject({
+      status: "conflicts-pending", conflicts: [dest],
+    });
+  }
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(mocks.updateIgnore).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("requires explicit skips and a separate confirmation to sync remaining files", async () => {
+  const { dest, invoke, write } = setup(true);
+  const { planId } = await invoke("planSync", {});
+  const apply = { planId, allowPartial: true, decisions: [{ dest, choice: "skip" }] };
+  expect(await invoke("applySync", { ...apply, decisions: [] })).toMatchObject({ status: "invalid-decision" });
+  expect(await invoke("applySync", apply)).toMatchObject({ status: "cancelled" });
+  expect(mocks.confirm).toHaveBeenCalledWith(
+    expect.any(String),
+    { modal: true, detail: expect.stringContaining("1 changed file") },
+    "Sync remaining changes",
+  );
+  expect(write).not.toHaveBeenCalled();
+
+  mocks.confirm.mockResolvedValueOnce("Sync remaining changes");
+  expect(await invoke("applySync", apply)).toMatchObject({ status: "synced" });
+  expect(write).toHaveBeenCalledExactlyOnceWith([{ dest, choice: "skip" }]);
+});
+
+it("keeps the conflict pending when there are no other changes to sync", async () => {
+  const { dest, invoke, write } = setup();
+  const { planId } = await invoke("planSync", {});
+  expect(await invoke("applySync", { planId, allowPartial: true, decisions: [{ dest, choice: "skip" }] }))
+    .toMatchObject({ status: "conflicts-pending", conflicts: [dest] });
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
 });

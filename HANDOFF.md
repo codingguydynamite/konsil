@@ -53,7 +53,7 @@ HARD RULES (never break):
 
 ## NEXT STEP
 
-Wait for the next requested task. Version 0.4.0 removes the extension endpoint provider.
-VS Code Chat uses the model selected in Chat and asks for fresh consent under
-`privateAiConfig.chat.shareConflictContent`. The current automated suite is the 182 unit
-tests in `test/unit`, run with TypeScript and lint by `npm run check`.
+Wait for the next requested task. Version 0.4.1 stops full VS Code Chat sync when a conflict
+remains unresolved. Partial sync requires explicit skips and the **Sync remaining changes**
+confirmation. The engine reports a pull after verified workspace changes. The current
+automated suite is 188 unit tests, run with TypeScript and lint by `npm run check`.

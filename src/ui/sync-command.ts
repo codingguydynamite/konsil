@@ -79,7 +79,7 @@ export async function syncCommand(name:"showStatus"|"pull"|"sync",s:Services,wor
    void v.window.showWarningMessage(error.message);
    return;
  }
- const descriptions={"up-to-date":"Already up to date",pulled:"Workspace pulled",synced:"Changes synced",cancelled:"Review cancelled","pulled-not-pushed":"Pulled changes, but publication failed"};
+ const descriptions={"up-to-date":"Already up to date",pulled:"Workspace pulled",synced:"Changes synced",cancelled:"Review cancelled","pulled-not-pushed":"Publication failed"};
  const message=descriptions[result.status]+(result.skipped.length?" · "+result.skipped.length+" skipped":"");
  if(result.status==="pulled-not-pushed")void v.window.showWarningMessage(message+" · "+result.detail);
  else void v.window.showInformationMessage(message);

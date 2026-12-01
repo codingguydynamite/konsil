@@ -30,7 +30,9 @@ Open VS Code Chat in Agent mode with a model that supports tools. The workspace 
 
 The agent fetches a plan, reads conflicting hunks with `#readPrivateAiConflict`, then calls `#applyPrivateAiSync` with its proposed resolutions. The extension preserves Git’s clean merges and backs up workspace files before writing. VS Code asks for one confirmation before applying the batch and pushing it. If the file versions change, the agent needs a fresh plan. In a multi-root workspace, specify which folder to sync.
 
-The first conflict read asks whether to share conflict text with the selected model and its provider. Permission applies when you switch models in VS Code Chat. You can revoke it in **Private AI Config › Chat: Share Conflict Content** (`privateAiConfig.chat.shareConflictContent`). Binary files and conflicts containing detected credentials can be handled using a file-level choice or in the manual review.
+The first conflict read asks whether to share conflict text with the selected model and its provider. To grant access later, retry the read and select **Allow**, or enable **Private AI Config › Chat: Share Conflict Content** (`privateAiConfig.chat.shareConflictContent`) in User Settings. This permission applies across VS Code Chat models and can be revoked in the same setting. To resolve a conflict yourself, open **Sync** from the **Private AI Config** sidebar and choose the file.
+
+Chat sync pauses when a conflict remains unresolved. To sync the other files, ask the agent to skip the unresolved conflicts and select **Sync remaining changes** in the confirmation. Skipped conflicts stay pending for a later sync. Binary files and conflicts containing detected credentials support file-level choices and manual review.
 
 ## Choose files to sync
 

@@ -37,7 +37,7 @@ export function activate(ctx: v.ExtensionContext) {
   const refreshTree = installTree(ctx);
   installGitSync(ctx, refreshTree, runExclusive);
   installAgentSyncTools(ctx, runExclusive, () => { void refreshTree(); });
-  const log = v.window.createOutputChannel("Private AI Config");
+  const log = v.window.createOutputChannel("Private AI");
   ctx.subscriptions.push(log);
   for (const name of [...handledCommands, "refresh", "reviewConflict", "bringBackIntoSync"] as const) {
     ctx.subscriptions.push(v.commands.registerCommand("privateAiConfig." + name, (...args: unknown[]) => runExclusive(async () => {
@@ -58,7 +58,7 @@ export function activate(ctx: v.ExtensionContext) {
           await showBlocked(s, error.reason);
         } catch (failure) {
           if (failure instanceof Blocked && failure.reason === "locked") return;
-          void v.window.showErrorMessage("Private AI Config could not complete " + name + ". Check the repository connection and file permissions.");
+          void v.window.showErrorMessage("Private AI could not complete " + name + ". Check the repository connection and file permissions.");
         }
       } finally {
         if (treeChangingCommands.has(name)) void refreshTree();

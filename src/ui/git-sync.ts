@@ -100,16 +100,16 @@ export function installGitSync(
           return await clientGitReady(repo.rootUri.fsPath, branch, commit) && !dirtyDocuments(folder) && sameCheckout();
         },
       }).catch(() => {
-        if (changes && sameCheckout()) offerSync("Private AI Config could not finish the automatic pull for " + folder.name + ".");
+        if (changes && sameCheckout()) offerSync("Private AI could not finish the automatic pull for " + folder.name + ".");
       });
       if (!sameCheckout()) continue;
       void refresh();
       if (result?.status === "pulled") {
-        void vscode.window.showInformationMessage("Private AI Config pulled clean updates for " + folder.name + ".");
+        void vscode.window.showInformationMessage("Private AI pulled clean updates for " + folder.name + ".");
       } else if (changes && result?.status === "cancelled") {
-        offerSync("Private AI Config has changes for " + folder.name + ".");
+        offerSync("Private AI has changes for " + folder.name + ".");
       } else if (result?.status === "blocked" && (result.reason === "offline" || result.reason === "auth")) {
-        offerSync("Private AI Config could not check the private profile for " + folder.name + ".");
+        offerSync("Private AI could not check the private profile for " + folder.name + ".");
       }
     }
   }

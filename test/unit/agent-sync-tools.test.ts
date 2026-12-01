@@ -25,7 +25,7 @@ vi.mock("vscode", () => ({
 vi.mock("../../src/ui/services", () => ({ services: mocks.services }));
 vi.mock("../../src/ui/sync-command", () => ({ updateIgnore: mocks.updateIgnore }));
 
-function setup(incomingFile = false) {
+function setup(incomingFile = false, autoApply = false, shareContent = autoApply) {
   vi.resetAllMocks();
   const dest = "AGENTS.md";
   const conflict: ConflictData = {
@@ -40,7 +40,7 @@ function setup(incomingFile = false) {
       dest: "WORKFLOW.md", origin: "main", action: "ADD_TO_WORKSPACE", needsDecision: false, warnings: [],
     });
   }
-  const values = new Map<string, boolean>();
+  const values = new Map([["chat.autoApplySync", autoApply], ["chat.shareConflictContent", shareContent]]);
   const update = vi.fn((name: string, value: boolean) => { values.set(name, value); });
   const write = vi.fn();
   mocks.settings.mockReturnValue({ get: (name: string) => values.get(name), update });
@@ -63,7 +63,7 @@ function setup(incomingFile = false) {
     const result = await tool.invoke({ input }, token as CancellationToken);
     return JSON.parse(result.content[0].value) as { status: string; planId?: string };
   };
-  return { dest, invoke, update, write };
+  return { dest, invoke, plan, update, write };
 }
 
 it("gates conflict text and writing on separate decisions", async () => {
@@ -132,5 +132,105 @@ it("keeps the conflict pending when there are no other changes to sync", async (
   expect(await invoke("applySync", { planId, allowPartial: true, decisions: [{ dest, choice: "skip" }] }))
     .toMatchObject({ status: "conflicts-pending", conflicts: [dest] });
   expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("reads and applies a resolved text conflict without showing dialogs after opt-in", async () => {
+  const { dest, invoke, update, write } = setup(true, true);
+  const { planId } = await invoke("planSync", {});
+  expect(await invoke("readConflict", { planId, dest, hunk: 1 })).toMatchObject({ status: "conflict" });
+  const decisions = [{ dest, choice: "merged", resolutions: ["local\nremote\n"] }];
+  expect(await invoke("applySync", { planId, decisions })).toMatchObject({ status: "synced" });
+  expect(write).toHaveBeenCalledExactlyOnceWith([{ dest, choice: "merged", mergedContent: Buffer.from("local\nremote\n") }]);
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("lets the user grant both permissions once on the first conflict read", async () => {
+  const { dest, invoke, update, write } = setup();
+  const { planId } = await invoke("planSync", {});
+  const always = "Allow and always apply full syncs";
+  mocks.confirm.mockResolvedValueOnce(always);
+  expect(await invoke("readConflict", { planId, dest, hunk: 1 })).toMatchObject({ status: "conflict" });
+  expect(mocks.confirm.mock.calls[0]).toContain(always);
+  expect(update).toHaveBeenNthCalledWith(1, "chat.shareConflictContent", true, 1);
+  expect(update).toHaveBeenNthCalledWith(2, "chat.autoApplySync", true, 1);
+
+  const decisions = [{ dest, choice: "merged", resolutions: ["local\nremote\n"] }];
+  expect(await invoke("applySync", { planId, decisions })).toMatchObject({ status: "synced" });
+  expect(mocks.confirm).toHaveBeenCalledTimes(1);
+  expect(write).toHaveBeenCalledTimes(1);
+});
+
+it("remembers approval for future full Chat syncs only when the user chooses the persistent option", async () => {
+  const { dest, invoke, update, write } = setup();
+  const { planId } = await invoke("planSync", {});
+  const decisions = [{ dest, choice: "merged", resolutions: ["local\nremote\n"] }];
+  mocks.confirm.mockResolvedValueOnce("Always apply full Chat syncs");
+  expect(await invoke("applySync", { planId, decisions })).toMatchObject({ status: "synced" });
+  expect(mocks.confirm.mock.calls[0]).toContain("Always apply full Chat syncs");
+  expect(update).toHaveBeenCalledExactlyOnceWith("chat.autoApplySync", true, 1);
+  expect(await invoke("applySync", { planId, decisions })).toMatchObject({ status: "synced" });
+  expect(mocks.confirm).toHaveBeenCalledTimes(1);
+  expect(write).toHaveBeenCalledTimes(2);
+});
+
+it("still asks before skipping conflicts, discarding a whole conflict version, or publishing to a shared profile", async () => {
+  const { dest, invoke, plan, update, write } = setup(true, true);
+  const { planId } = await invoke("planSync", {});
+  expect(await invoke("applySync", { planId, allowPartial: true, decisions: [{ dest, choice: "skip" }] }))
+    .toMatchObject({ status: "cancelled" });
+  expect(await invoke("applySync", { planId, decisions: [{ dest, choice: "mine" }] }))
+    .toMatchObject({ status: "cancelled" });
+
+  Object.assign(plan.items[0], { origin: "shared", remote: "remote-hash" });
+  const shared = await invoke("planSync", {});
+  const decisions = [{ dest, choice: "merged", target: "origin", resolutions: ["local\nremote\n"] }];
+  expect(await invoke("applySync", { planId: shared.planId, decisions })).toMatchObject({ status: "cancelled" });
+  expect(mocks.confirm).toHaveBeenCalledTimes(3);
+  expect(mocks.confirm.mock.calls.every((args) => !args.includes("Always apply full Chat syncs"))).toBe(true);
+  expect(update).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("rejects stale plans and invalid merges before automatic application", async () => {
+  const { dest, invoke, plan, write } = setup(false, true);
+  const { planId } = await invoke("planSync", {});
+  expect(await invoke("applySync", { planId, decisions: [{ dest, choice: "merged", resolutions: [] }] }))
+    .toMatchObject({ status: "invalid-decision" });
+  plan.items[0].local = "new-hash";
+  expect(await invoke("applySync", { planId, decisions: [{ dest, choice: "merged", resolutions: ["merged\n"] }] }))
+    .toMatchObject({ status: "stale-plan", workspaceMayHaveChanged: false });
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("keeps conflict sharing consent separate from automatic sync approval", async () => {
+  const { dest, invoke, update } = setup(false, true, false);
+  const { planId } = await invoke("planSync", {});
+  expect(await invoke("readConflict", { planId, dest, hunk: 1 })).toEqual({ status: "content-access-denied" });
+  expect(mocks.confirm).toHaveBeenCalledTimes(1);
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("still asks before applying a plan with a deletion, warning, or mass deletion recovery", async () => {
+  const { dest, invoke, plan, write } = setup(true, true);
+  const merge = { dest, choice: "merged", resolutions: ["local\nremote\n"] };
+  const incoming = plan.items[1];
+  Object.assign(incoming, { action: "DELETE_IN_WORKSPACE", needsDecision: true });
+  let { planId } = await invoke("planSync", {});
+  expect(await invoke("applySync", { planId, decisions: [merge, { dest: incoming.dest, choice: "theirs" }] }))
+    .toMatchObject({ status: "cancelled" });
+
+  Object.assign(incoming, { action: "ADD_TO_WORKSPACE", needsDecision: false });
+  plan.items[0].warnings.push("Potential credential");
+  ({ planId } = await invoke("planSync", {}));
+  expect(await invoke("applySync", { planId, decisions: [merge] })).toMatchObject({ status: "cancelled" });
+
+  plan.items[0].warnings.length = 0;
+  plan.massDeletion = true;
+  ({ planId } = await invoke("planSync", {}));
+  expect(await invoke("applySync", { planId, decisions: [merge] })).toMatchObject({ status: "cancelled" });
+  expect(mocks.confirm).toHaveBeenCalledTimes(3);
   expect(write).not.toHaveBeenCalled();
 });

@@ -1,7 +1,6 @@
-# Private AI Config Manager — SPEC v2
+# private-ai — SPEC v2
 
-This file is the source of truth for behaviour. Task cards in `TASKS.md` point to sections here.
-Implementers read only the sections their task lists.
+This file is the source of truth for extension behaviour.
 
 ---
 
@@ -11,12 +10,7 @@ A VS Code extension that keeps AI coding-agent files (`AGENTS.md`, `CLAUDE.md`, 
 `.cursor/`, …) in a private Git repository instead of the client repository, and syncs them
 between machines and developers.
 
-| Milestone | Content | Tasks |
-|---|---|---|
-| M1 | Profile sync and manual conflict resolution | T01-T26 |
-| VS Code Chat | Agent tools for planning, reading and applying sync decisions | T42 |
-
-Not in the MVP: backend or database, Webview/React UI, OAuth, automatic or background sync,
+The extension does not include a backend or database, Webview/React UI, OAuth,
 pull-request flows, more than one private repository, renaming files between repo and workspace,
 inheritance deeper than one level, any helper that runs `git rm --cached`, user-level configs
 outside the workspace (`~/.claude`).
@@ -465,7 +459,10 @@ already contain the selected branch.
 
 VS Code Chat agents use the selected Chat model. The extension's tools prepare a fresh sync
 plan, read individual conflict hunks, and apply decisions through the sync engine. The apply
-tool revalidates the plan and asks the user to confirm the batch before writing or publishing.
+tool revalidates the plan before writing or publishing. Users can approve future full syncs in
+the apply dialog or via the machine setting `chat.autoApplySync`. Confirmation still applies
+to skips, deletion actions, mass deletion recovery, warnings, whole-file conflict choices,
+and publication to shared source profiles. Workspace `.gitignore` updates have their own approval.
 A full Chat sync requires a resolution for every conflict. Partial Chat sync requires an explicit
 skip decision for every unresolved conflict, at least one remaining change, and confirmation
 with **Sync remaining changes**. Skipped conflicts stay pending. Report a workspace pull when
@@ -480,7 +477,9 @@ file-level decisions or manual review.
 The read tool shares conflict text only after the user opts in via `chat.shareConflictContent`.
 This permission covers the selected model and its provider and applies across model changes.
 Users can grant or revoke it in Settings. When access is declined, users can retry the read and
-select **Allow**, or resolve the conflict through **Sync** in the Private AI Config sidebar.
+select **Allow**, or resolve the conflict through **Sync** in the private-ai sidebar.
+The read dialog also lets users grant both conflict sharing and ongoing full sync approval
+in one explicit choice. Each permission is stored and can be revoked independently.
 
 ---
 
@@ -529,7 +528,7 @@ Review UI (native only, no Webview):
   while waiting for review decisions or confirmation of a workspace `.gitignore` change.
   The file recovery action can wait for Recheck without a progress indicator.
 
-The "Private AI Config" Activity Bar icon opens the native tree view. It shows the repository
+The "Private AI" Activity Bar icon opens the native tree view. It shows the repository
 address without authentication details, connection and branch, project profile and last sync,
 and actions for connecting and linking. Files are grouped into managed files with their planned
 state and files outside sync with their reason. The view previews the local clone and refreshes
@@ -538,7 +537,7 @@ linked profiles and baselines. Unlink linked projects before changing the config
 
 Settings (prefix `privateAiConfig.`) include `repositoryUrl`, `defaultBranch`, `managedPatterns`,
 `excludePatterns`, `ignoreTarget`, `backupRetention`, `sync.maxRetries`, `sync.afterGitChange`,
-and `chat.shareConflictContent`. The extension manifest defines their defaults and allowed values.
+`chat.shareConflictContent`, and `chat.autoApplySync`. The extension manifest defines their defaults and allowed values.
 
 ---
 

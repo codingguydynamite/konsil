@@ -30,7 +30,7 @@ async function pickPlanRow(
   const pick = vscode.window.createQuickPick<ReviewRow>();
   const apply = { iconPath: new vscode.ThemeIcon("check"), tooltip: "Apply" };
   const cancel = { iconPath: new vscode.ThemeIcon("close"), tooltip: statusOnly ? "Close" : "Cancel" };
-  pick.title = statusOnly ? "Private AI Config status" : "Review sync changes";
+  pick.title = statusOnly ? "Private AI status" : "Review sync changes";
   pick.placeholder = statusOnly ? "Select a file to preview its changes"
     : confirmation ? "Review the selected resolutions, then apply the changes"
     : "Select a file to compare versions or resolve a conflict";

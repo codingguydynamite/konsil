@@ -113,7 +113,7 @@ export function installTree(context: vscode.ExtensionContext): () => Promise<voi
     return async () => {};
   }
   const status = vscode.window.createStatusBarItem("privateAiConfig.profile", vscode.StatusBarAlignment.Left);
-  status.name = "Private AI Config";
+  status.name = "Private AI";
   status.tooltip = "Sync private configuration with the repository";
   const tree = new StatusTree(context, status);
   const refresh = () => tree.refresh();

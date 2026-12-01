@@ -12,6 +12,9 @@ import { updateIgnore } from "./sync-command";
 import { SyncProgress } from "./sync-progress";
 
 const shareSetting = "chat.shareConflictContent";
+const autoApplySetting = "chat.autoApplySync";
+const rememberApproval = "Always apply full Chat syncs";
+const autoApplyPermission = "This gives VS Code Chat ongoing permission to write and push full syncs for linked profiles, including agent-merged text. You can revoke it in User Settings.";
 const workspace = z.object({ workspace: z.string().min(1).optional() });
 const planId = z.string().regex(/^[a-f0-9]{64}$/);
 const readInput = workspace.extend({
@@ -89,13 +92,19 @@ async function authorizeChatContent(token: vscode.CancellationToken): Promise<bo
   const config = vscode.workspace.getConfiguration("privateAiConfig");
   if (token.isCancellationRequested) return false;
   if (config.get<boolean>(shareSetting)) return true;
+  const approveBoth = "Allow and always apply full syncs";
+  const choices = config.get<boolean>(autoApplySetting) ? ["Allow"] : ["Allow", approveBoth];
+  const detail = "The model provider may receive your edits, colleagues' edits, and the last synced version. Permission applies across VS Code Chat models until you turn it off in Private AI settings.";
   const choice = await vscode.window.showWarningMessage(
-    "Share Private AI Config conflict text with the model selected in VS Code Chat?",
-    { modal: true, detail: "The model provider may receive your edits, colleagues’ edits, and the last synced version. Permission applies across VS Code Chat models until you turn it off in Private AI Config settings." },
-    "Allow",
+    "Share Private AI conflict text with the model selected in VS Code Chat?",
+    { modal: true, detail: choices.includes(approveBoth) ? `${detail}\n\n${approveBoth}: ${autoApplyPermission}` : detail },
+    ...choices,
   );
-  if (choice !== "Allow" || token.isCancellationRequested) return false;
+  if (!choice || !choices.includes(choice) || token.isCancellationRequested) return false;
   await config.update(shareSetting, true, vscode.ConfigurationTarget.Global);
+  if (choice === approveBoth && !token.isCancellationRequested) {
+    await config.update(autoApplySetting, true, vscode.ConfigurationTarget.Global);
+  }
   return !token.isCancellationRequested;
 }
 
@@ -146,7 +155,12 @@ async function apply(target: Target, input: z.infer<typeof applyInput>, token: v
           blockedConflicts = pendingConflicts;
           return;
         }
-        if (changeCount > 0 && !approved) {
+        const canAutoApply = !plan.massDeletion && changeCount === changes.length
+          && !changes.some((item) => item.warnings.length || item.action.startsWith("DELETE_")
+            || (item.action === "CONFLICT" && proposed.get(item.dest) !== "merged"))
+          && !decisions.some((decision) => decision.target === "origin");
+        const config = canAutoApply ? vscode.workspace.getConfiguration("privateAiConfig") : undefined;
+        if (changeCount > 0 && !approved && !config?.get<boolean>(autoApplySetting)) {
           const byPath = new Map(decisions.map((decision) => [decision.dest, decision]));
           const details = changes.flatMap((item) => {
             const decision = byPath.get(item.dest);
@@ -157,13 +171,20 @@ async function apply(target: Target, input: z.infer<typeof applyInput>, token: v
             return [item.dest + " — " + label + (profile ? " (" + profile + ")" : "")];
           });
           const button = partial ? "Sync remaining changes" : "Apply and sync";
-          const question = partial ? "Leave these conflicts pending and sync the remaining Private AI Config changes?"
-            : "Apply the sync plan and push Private AI Config changes?";
+          const question = partial ? "Leave these conflicts pending and sync the remaining Private AI changes?"
+            : "Apply the sync plan and push Private AI changes?";
           const count = `${changeCount} changed ${changeCount === 1 ? "file" : "files"}`;
+          const permission = config
+            ? `\n\n${rememberApproval}: ${autoApplyPermission}`
+            : "";
           const consent = await vscode.window.showWarningMessage(question,
-            { modal: true, detail: `Profile ${project.profileId}, branch ${services.settings.branch}. ${count}.\n${details.join("\n")}` },
-            button);
-          if (consent !== button || token.isCancellationRequested) return;
+            { modal: true, detail: `Profile ${project.profileId}, branch ${services.settings.branch}. ${count}.\n${details.join("\n")}${permission}` },
+            ...(config ? [button, rememberApproval] : [button]));
+          if (token.isCancellationRequested) return;
+          if (consent === rememberApproval && config) {
+            await config.update(autoApplySetting, true, vscode.ConfigurationTarget.Global);
+          } else if (consent !== button) return;
+          if (token.isCancellationRequested) return;
           approved = true;
         }
         confirmedChanges ||= changeCount > 0;

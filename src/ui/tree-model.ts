@@ -217,7 +217,7 @@ export function buildPanelModel(input: PanelInput): TreeModel {
   files.expanded = true;
   files.icon = "files";
   files.children = [
-    { label: "Managed by Private AI Config", description: String(managed.length), children: managed, expanded: true },
+    { label: "Managed by Private AI", description: String(managed.length), children: managed, expanded: true },
     { label: "Outside sync", description: String(outside.length), children: outside, expanded: true },
   ].filter(({ children }) => children.length);
   commands.icon = "tools";

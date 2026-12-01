@@ -205,7 +205,7 @@ export function installConflictEditor(context: vscode.ExtensionContext): void {
     isWholeLine: true, backgroundColor: new vscode.ThemeColor("editor.findMatchHighlightBackground"),
   });
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right);
-  status.name = "Private AI Config conflict actions";
+  status.name = "Private AI conflict actions";
   refreshEditor = () => {
     for (const editor of vscode.window.visibleTextEditors) {
       const doc = editor.document;

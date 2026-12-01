@@ -71,7 +71,7 @@ async function protectFile(s: Services, root: string, project: Project, dest: st
 export async function bringBackIntoSync(s: Services, workspaceUri?: string, path?: string): Promise<void> {
   const folder = await targetFolder(workspaceUri);
   if (!folder || path === undefined) {
-    void vscode.window.showInformationMessage("Choose a file under Outside sync in the Private AI Config view.");
+    void vscode.window.showInformationMessage("Choose a file under Outside sync in the Private AI view.");
     return;
   }
   const dest = validateDestPath(path);

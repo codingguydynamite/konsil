@@ -2,6 +2,8 @@
 **
 !package.json
 !README.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md
 !dist/extension.js
-!docs/CHECKLIST.md
 !media/activity.svg
+!media/private-ai-icon.png

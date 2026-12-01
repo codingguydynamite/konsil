@@ -30,7 +30,7 @@ it("distinguishes managed changes from project-owned and excluded files", () => 
     skipReasons: new Map([[".codex/settings.local.json", "excluded"]]),
   });
   const [managed, excluded] = panel.nodes[2].children ?? [];
-  expect(managed).toMatchObject({ label: "Managed by Private AI Config", description: "2", children: [
+  expect(managed).toMatchObject({ label: "Managed by Private AI", description: "2", children: [
     { label: ".codex/rules.md", description: "Local change" },
     { label: "AGENTS.md", description: "In sync" },
   ] });

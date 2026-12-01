@@ -7,12 +7,12 @@ const esbuild = require("esbuild");
 
 /** @type {import('esbuild').BuildOptions} */
 const options = {
-  entryPoints: ["src/extension.ts"],
+  entryPoints: {extension:"src/extension.ts",mcp:"src/mcp/main.ts"},
   bundle: true,
   platform: "node",
   format: "cjs",
   target: "node18",
-  outfile: "dist/extension.js",
+  outdir: "dist",
   external: ["vscode"],
   sourcemap: true,
   logLevel: "info"

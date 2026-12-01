@@ -49,7 +49,7 @@ it("coalesces repeated Git events, waits for a rebase, and refreshes on a branch
   });
   const check = vi.fn().mockResolvedValue({ status: "cancelled" });
   mocks.services.mockReturnValue({
-    settings: { afterGitChange: "review" },
+    settings: { afterGitChange: true },
     state: { listProjects: () => [{ workspaceUri }] },
     engine: () => ({ checkAfterGitChange: check }),
   });
@@ -76,11 +76,19 @@ it("coalesces repeated Git events, waits for a rebase, and refreshes on a branch
   await settle();
   expect(check).toHaveBeenCalledOnce();
 
+  Object.assign(repo.state.HEAD, {
+    ahead: 0, upstream: { remote: "origin", name: "main", commit: repo.state.HEAD.commit },
+  });
+  notifyState();
+  notifyState();
+  await settle();
+  expect(check).toHaveBeenCalledTimes(2);
+
   refresh.mockClear();
   repo.state.HEAD = { name: "other", commit: "different" };
   notifyState();
   await settle();
   expect(refresh).toHaveBeenCalledOnce();
-  expect(check).toHaveBeenCalledOnce();
+  expect(check).toHaveBeenCalledTimes(2);
   for (const subscription of subscriptions) subscription.dispose();
 });

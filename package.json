@@ -2,7 +2,7 @@
   "name": "private-ai",
   "displayName": "Private AI",
   "description": "Syncs coding-agent skills, instructions, and settings through a private Git repository.",
-  "version": "0.4.4",
+  "version": "0.5.2",
   "publisher": "codingguydynamite",
   "license": "MIT",
   "repository": {
@@ -146,6 +146,7 @@
       ]
     },
     "commands": [
+      { "command": "privateAiConfig.configureMcp", "title": "Connect External Agent", "category": "Private AI" },
       {
         "command": "privateAiConfig.reviewConflict",
         "title": "Review Conflict",
@@ -274,16 +275,10 @@
           "minimum": 0
         },
         "privateAiConfig.sync.afterGitChange": {
-          "type": "string",
-          "default": "off",
+          "type": "boolean",
+          "default": true,
           "scope": "machine",
-          "enum": ["off", "review", "pull"],
-          "enumDescriptions": [
-            "Run sync manually.",
-            "Check the private profile after a project Git commit or pull and offer Sync.",
-            "Pull clean additions and updates to already ignored files. Offer Sync for other changes."
-          ],
-          "description": "How Private AI responds to checked-out commits while VS Code is open."
+          "description": "Enable Auto Sync when a project commit or pull changes HEAD or a push updates the current branch's upstream. Apply clean incoming updates to already ignored paths and offer Sync for changes that need attention."
         },
         "privateAiConfig.sync.maxRetries": {
           "type": "number",

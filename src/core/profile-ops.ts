@@ -18,7 +18,7 @@ export async function createProfileAndPush(storage:string,repo:PrivateRepo,remot
   return withLock(storage,async()=>{
     const reason=await repo.preflight(remote);if(reason)throw new Blocked(reason);
     for(let attempt=0;attempt<2;attempt++){
-      const tip=await repo.fetchAndFastForward();if(typeof tip!=="string")throw new Blocked(tip.reason);
+      const tip=await repo.fetchAndFastForward(attempt === 0);if(typeof tip!=="string")throw new Blocked(tip.reason);
       const paths=await writeNewProfile(repo.repoDir,id,description,parents);
       const commit=await repo.commitPaths(paths,"pacm: create profile "+id);
       if(!commit)throw new Error("Profile was not committed");
@@ -35,8 +35,9 @@ export async function createProfileAndPush(storage:string,repo:PrivateRepo,remot
     throw new Error("Remote kept moving during profile creation");
   });
 }
-export async function linkProject(storage:string,state:StateStore,repo:PrivateRepo,workspaceUri:string,profileId:string){
+export async function linkProject(storage:string,state:StateStore,repo:PrivateRepo,workspaceUri:string,profileId:string,remote:string){
   return withLock(storage,async()=>{
+    const reason=await repo.preflight(remote);if(reason)throw new Blocked(reason);
     await readProfile(repo.repoDir,profileId);
     const id=state.projectIdFor(workspaceUri);
     if((await state.listProjects()).some(p=>p.id===id))throw new Error("Unlink this folder before linking another profile");

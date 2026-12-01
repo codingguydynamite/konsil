@@ -17,12 +17,12 @@ function rememberConnection(s: Services, connection: Connection): Thenable<void>
   return s.ctx.globalState.update(connectionKey, connection);
 }
 
-async function selectBranch(remote: string, configured: string): Promise<string | undefined> {
+async function selectBranch(remote: string, configured: string): Promise<{branch:string; existing:boolean} | undefined> {
   const title = "Connect Repository (2/2)";
   let branches: string[];
   try {
     branches = await ui.withProgress(
-      { location: vscode.ProgressLocation.Window, title: "Finding repository branches" },
+      { location: vscode.ProgressLocation.Notification, title: "Finding repository branches" },
       () => listRemoteBranches(remote),
     );
   } catch {
@@ -37,10 +37,11 @@ async function selectBranch(remote: string, configured: string): Promise<string 
       [...items, { label: "Enter branch name…", branch: "", description: undefined }],
       { title, placeHolder: "Choose the branch that will hold your configuration files" },
     );
-    if (!selected || selected.branch) return selected?.branch;
+    if (!selected) return;
+    if (selected.branch) return {branch:selected.branch, existing:true};
   }
 
-  return ui.showInputBox({
+  const branch=await ui.showInputBox({
     title,
     prompt: branches.length ? "Enter an existing branch name" : "Name the first branch to initialize in this empty repository",
     value: configured,
@@ -49,6 +50,7 @@ async function selectBranch(remote: string, configured: string): Promise<string 
       if (branches.length && !branches.includes(value)) return "This branch does not exist in the repository";
     },
   });
+  return branch ? {branch, existing:branches.length>0} : undefined;
 }
 
 async function existingIdentity(s: Services): Promise<boolean> {
@@ -77,10 +79,12 @@ export async function connectRepository(s: Services): Promise<void> {
     },
   });
   if (!remote) return;
-  const branch = await selectBranch(remote, s.settings.branch);
-  if (!branch) return;
+  const selection = await selectBranch(remote, s.settings.branch);
+  if (!selection) return;
+  const {branch}=selection;
 
-  await withLock(s.storage, async () => {
+  await ui.withProgress({ location: vscode.ProgressLocation.Notification, title: "Connecting private repository" }, async (progress) => withLock(s.storage, async () => {
+    progress.report({message:"Checking local clone and Git identity"});
     const cloned = await s.repo.isCloned();
     if (cloned && !(await s.repo.isConnectedTo(remote))) {
       await ui.showWarningMessage("Disconnect the current repository first.");
@@ -104,13 +108,15 @@ export async function connectRepository(s: Services): Promise<void> {
       if (!identity) return;
     }
     const repo = new PrivateRepo(s.repo.repoDir, branch);
-    await repo.connect(remote, identity);
+    progress.report({message: cloned ? "Configuring existing clone" : "Cloning and configuring the selected branch"});
+    await repo.connect(remote, identity, selection.existing);
+    progress.report({message:"Saving connection settings"});
     const config = vscode.workspace.getConfiguration("privateAiConfig");
     await config.update("defaultBranch", branch, vscode.ConfigurationTarget.Global);
     await config.update("repositoryUrl", remote, vscode.ConfigurationTarget.Global);
     await rememberConnection(s, { remote, branch });
     void ui.showInformationMessage("Private repository connected.");
-  });
+  }));
 }
 
 export async function rememberDisconnectedSource(s: Services): Promise<void> {

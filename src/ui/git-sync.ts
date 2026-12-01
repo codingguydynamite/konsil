@@ -7,7 +7,7 @@ import { services } from "./services";
 interface GitRepository {
   rootUri: vscode.Uri;
   state: {
-    HEAD?: { name?: string; commit?: string };
+    HEAD?: Omit<GitHead, "branch"> & { name?: string };
     rebaseCommit?: unknown;
     mergeChanges: readonly unknown[];
     onDidChange: vscode.Event<void>;
@@ -36,7 +36,8 @@ interface Watch {
 }
 
 function readHead(repo: GitRepository): GitHead {
-  return { branch: repo.state.HEAD?.name, commit: repo.state.HEAD?.commit };
+  const head = repo.state.HEAD;
+  return { branch: head?.name, commit: head?.commit, ahead: head?.ahead, upstream: head?.upstream && { ...head.upstream } };
 }
 
 function gitBusy(repo: GitRepository): boolean {
@@ -62,7 +63,7 @@ export function installGitSync(
     const { branch, commit } = head;
     if (!branch || !commit) return;
     const s = services(context);
-    if (s.settings.afterGitChange === "off") return;
+    if (!s.settings.afterGitChange) return;
     const key = repo.rootUri.toString();
     const folders = new Map((vscode.workspace.workspaceFolders ?? [])
       .filter((folder) => activeApi.getRepository(folder.uri)?.rootUri.toString() === key)
@@ -85,7 +86,6 @@ export function installGitSync(
       };
       let changes = false;
       const result = await s.engine(folder.uri.fsPath, { review: async () => undefined }).checkAfterGitChange(project, {
-        autoPull: s.settings.afterGitChange === "pull",
         onPlan: (plan) => { changes = plan.items.some((item) => item.action !== "NONE"); },
         isCurrent: () => sameCheckout() && !dirtyDocuments(folder),
         canApply: async (plan) => {
@@ -94,7 +94,7 @@ export function installGitSync(
             if (item.action !== "NONE" && !await clientFileIgnored(folder.uri.fsPath, item.dest)) return false;
           }
           const current = services(context).settings;
-          if (current.afterGitChange !== "pull" || current.remote !== s.settings.remote ||
+          if (!current.afterGitChange || current.remote !== s.settings.remote ||
             current.branch !== s.settings.branch || JSON.stringify(current.patterns) !== JSON.stringify(s.settings.patterns) ||
             JSON.stringify(current.excludes) !== JSON.stringify(s.settings.excludes)) return false;
           return await clientGitReady(repo.rootUri.fsPath, branch, commit) && !dirtyDocuments(folder) && sameCheckout();
@@ -139,9 +139,15 @@ export function installGitSync(
         if (head.commit && !await clientGitReady(repo.rootUri.fsPath, head.branch, head.commit)) return;
         const latest = readHead(repo);
         if (watches.get(key) !== watch || gitBusy(repo) || latest.branch !== head.branch || latest.commit !== head.commit) return;
-        watch.head = head;
         void refresh();
-        if (trigger === "check") await runCheck(() => check(repo, head, activeApi, watch));
+        if (trigger === "refresh") {
+          watch.head = head;
+        } else {
+          await runCheck(async () => {
+            watch.head = head;
+            await check(repo, head, activeApi, watch);
+          });
+        }
       } catch {
         // A background check can be retried from Sync without surfacing Git stderr.
       } finally {
@@ -174,7 +180,7 @@ export function installGitSync(
   async function configure(): Promise<void> {
     const revision = ++generation;
     clear();
-    if (services(context).settings.afterGitChange === "off") return;
+    if (!services(context).settings.afterGitChange) return;
     const extension = vscode.extensions.getExtension<GitExtension>("vscode.git");
     if (!extension) return;
     const git = extension.isActive ? extension.exports : await extension.activate();

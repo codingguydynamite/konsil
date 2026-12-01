@@ -10,6 +10,7 @@ import { installGitSync } from "./ui/git-sync";
 import { bringBackIntoSync } from "./ui/outside-sync";
 import { syncCommand } from "./ui/sync-command";
 import { validateDestPath } from "./core/paths";
+import { maintainMcpAccess } from "./ui/mcp-runtime";
 import { installAgentSyncTools } from "./ui/agent-sync-tools";
 
 const treeChangingCommands = new Set([
@@ -32,6 +33,7 @@ export function activate(ctx: v.ExtensionContext) {
     try { return await work(); } finally { running = false; }
   }
 
+  maintainMcpAccess(ctx);
   installDocuments(ctx);
   installConflictEditor(ctx);
   const refreshTree = installTree(ctx);
@@ -55,7 +57,9 @@ export function activate(ctx: v.ExtensionContext) {
       } catch (error) {
         try {
           if (!(error instanceof Blocked)) throw error;
-          await showBlocked(s, error.reason);
+          if (error.reason==="locked" && (name==="connectRepository" || name==="linkProject")) {
+            void v.window.showInformationMessage("Another Private AI operation is using the repository. Retry when it finishes.");
+          } else await showBlocked(s, error.reason);
         } catch (failure) {
           if (failure instanceof Blocked && failure.reason === "locked") return;
           void v.window.showErrorMessage("Private AI could not complete " + name + ". Check the repository connection and file permissions.");

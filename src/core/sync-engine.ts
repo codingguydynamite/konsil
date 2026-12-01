@@ -14,7 +14,6 @@ import { pruneBackups } from "./backup";
 import type { Project, SyncPlan, SyncResult, SyncUi } from "./types";
 
 interface GitChangeCheck {
-  autoPull: boolean;
   onPlan: (plan: SyncPlan) => void;
   canApply: (plan: SyncPlan) => Promise<boolean>;
   isCurrent?: () => boolean;
@@ -37,14 +36,14 @@ export class UnsavedWorkspaceFile extends Error {
 
 export class SyncEngine {
   constructor(private state:StateStore, private repo:PrivateRepo, private settings:EngineSettings,
-    private ui:SyncUi,private isTracked:Tracked){}
+    private ui:SyncUi,private isTracked:Tracked,private scanTracked?:()=>Promise<Set<string>>){}
   sync(project:Project,mode:"pull"|"sync",options?:{reviewEveryRound:boolean}):Promise<SyncResult>{
     return this.run(project, mode, undefined, options?.reviewEveryRound);
   }
 
   inspect(project: Project) {
     return this.withReadyRepo(project, async () => {
-      const tip = await this.repo.fetchAndFastForward();
+      const tip = await this.repo.fetchAndFastForward(true);
       if (typeof tip !== "string") return tip;
       const skipped = new Set<string>();
       const { plan, conflicts } = await this.readSnapshot(project, skipped, true);
@@ -73,7 +72,7 @@ export class SyncEngine {
       const skipped=new Set<string>();
       let workspaceChanged=false;
       for(let round=0;round<(this.settings.maxRetries??3);round++){
-        const tip=await this.repo.fetchAndFastForward();
+        const tip=await this.repo.fetchAndFastForward(round === 0);
         if(typeof tip!=="string")return tip;
         const choices=new Map<string,PublishChoice>();
         const result=await this.pull(project,tip,skipped,round===0,choices,check,reviewEveryRound);
@@ -92,8 +91,9 @@ export class SyncEngine {
   private async readSnapshot(project:Project,skipped:Set<string>,readOnly=false){
     const root=this.settings.workspaceRoot??fileURLToPath(project.workspaceUri);
     const baseline=await this.state.readBaseline(project.id,{readOnly});
+    const tracked=await this.scanTracked?.();
     return {root,baseline,...await snapshot(root,this.repo.repoDir,baseline,project.profileId,
-      this.settings,this.isTracked,this.state,skipped)};
+      this.settings,tracked ? dest=>tracked.has(dest) : this.isTracked,this.state,skipped)};
   }
 
   private async pull(project:Project,tip:string,skipped:Set<string>,first:boolean,publishChoices:Map<string,PublishChoice>,
@@ -102,7 +102,7 @@ export class SyncEngine {
     const changed=plan.items.some(i=>i.action!=="NONE");
     if(check){
       check.onPlan(plan);
-      if(!changed || !check.autoPull || !baseline.baseCommit || !isCleanPull(plan))return {status:"cancelled",skipped:[...skipped]};
+      if(!changed || !baseline.baseCommit || !isCleanPull(plan))return {status:"cancelled",skipped:[...skipped]};
     } else {
       for (const { dest } of plan.items) this.assertSaved(dest);
     }

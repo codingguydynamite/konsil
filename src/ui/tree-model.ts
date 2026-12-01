@@ -3,6 +3,7 @@ import type { Action, Project, SyncPlan } from "../core/types";
 import type { SnapshotSkipReason } from "../core/sync-snapshot";
 
 type Command =
+  | "configureMcp"
   | "connectRepository"
   | "disconnectRepository"
   | "createProfile"
@@ -223,6 +224,7 @@ export function buildPanelModel(input: PanelInput): TreeModel {
   commands.icon = "tools";
   commands.expanded = true;
   const sync = commands.children?.find((node) => node.command === "privateAiConfig.sync");
+  if (input.connected && input.project) commands.children?.push({label:"Connect External Agent",command:"privateAiConfig.configureMcp",icon:"plug"});
   if (sync && input.project) sync.arguments = [input.project.workspaceUri];
   if (!input.connected) commands.children = commands.children?.filter((node) => node.command !== repository.command);
   if (project.command) commands.children = commands.children?.filter((node) => node.command !== project.command);

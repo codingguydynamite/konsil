@@ -62,8 +62,9 @@ export async function windowsCheckoutArgs(cwd: string, commits: string[]): Promi
   return checkoutConfig;
 }
 
-export async function cloneWorkingTree(url: string, cwd: string, timeoutMs: number, branch: string): Promise<void> {
-  const args = ["clone", "--config", "core.autocrlf=false", "--config", "core.longpaths=true", "--no-checkout", "--", url, cwd];
+export async function cloneWorkingTree(url: string, cwd: string, timeoutMs: number, branch: string, existingBranch = false): Promise<void> {
+  const args = ["clone", "--config", "core.autocrlf=false", "--config", "core.longpaths=true", "--no-checkout",
+    ...(existingBranch ? ["--single-branch", "--branch", branch] : []), "--", url, cwd];
   if ((await runGit(args, { timeoutMs })).code !== 0) fail("git clone failed");
 
   const ref = `refs/heads/${branch}`;

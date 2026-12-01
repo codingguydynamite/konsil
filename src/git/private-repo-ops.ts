@@ -1,3 +1,4 @@
+import { fetchBranch } from "./branches";
 // Sync-time and setup git flows for the private clone (§10.2–§10.6).
 // No `vscode` import — must stay portable. Hard rule 9: git via spawn +
 // argument array. Hard rule 7: no stderr in errors or results.
@@ -14,7 +15,6 @@ import type { GitIdentity, PrivateRepo } from "./private-repo";
 /** The blocked variant of SyncResult, returned when an operation is refused. */
 export type BlockedResult = Extract<SyncResult, { status: "blocked" }>;
 
-/** Fetch, push and re-clone get the long timeout (SPEC §10.1). */
 const LONG_TIMEOUT_MS = 300_000;
 
 interface PorcelainEntry {
@@ -171,19 +171,11 @@ export async function backupAndDiscard(
  * stderr is never surfaced (hard rule 7).
  */
 export async function fetchAndFastForward(
-  repo: PrivateRepo
+  repo: PrivateRepo, alreadyFetched = false
 ): Promise<string | BlockedResult> {
-  const fetch = await runGit(["fetch", "origin", repo.branchName], {
-    cwd: repo.repoDir,
-    timeoutMs: LONG_TIMEOUT_MS,
-  });
-  if (fetch.code !== 0) {
-    // Auth failures are recognizable without echoing stderr (hard rule 7).
-    const looksAuth =
-      /authenticat|401|403|permission denied|could not read username|invalid credentials/i.test(
-        fetch.stderr
-      );
-    return { status: "blocked", reason: looksAuth ? "auth" : "offline" };
+  if (!alreadyFetched) {
+    const reason = await fetchBranch(repo.repoDir, repo.branchName);
+    if (reason) return { status:"blocked", reason };
   }
   const target = `refs/remotes/origin/${repo.branchName}`;
   const revisions = await Promise.all(["HEAD", target].map((ref) =>
@@ -191,6 +183,7 @@ export async function fetchAndFastForward(
   ));
   if (revisions.some((revision) => revision.code !== 0)) fail("could not resolve fast-forward commits");
   const commits = revisions.map((revision) => revision.stdout.trim());
+  if (commits[0] === commits[1]) return commits[0];
   const options = await windowsCheckoutArgs(repo.repoDir, commits);
   const merge = await runGit([...options, "merge", "--ff-only", commits[1]], { cwd: repo.repoDir });
   if (merge.code !== 0) fail("fast-forward merge failed");

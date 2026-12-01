@@ -1,3 +1,4 @@
+import {configureMcp} from "./mcp-setup";
 import {syncCommand} from "./sync-command";
 import {connectRepository,rememberDisconnectedSource} from "./connect-repository";
 import * as v from "vscode";
@@ -13,7 +14,7 @@ const ui=v.window;
 const config=()=>v.workspace.getConfiguration("privateAiConfig");
 
 export const handledCommands = [
-  "connectRepository", "disconnectRepository", "createProfile", "linkProject", "unlinkProject",
+  "configureMcp", "connectRepository", "disconnectRepository", "createProfile", "linkProject", "unlinkProject",
   "sync", "pull", "showStatus", "openRepository", "configureManagedFiles",
 ] as const;
 
@@ -56,6 +57,7 @@ function openRepo(s:Services){return v.commands.executeCommand("vscode.openFolde
 export async function command(name:typeof handledCommands[number],s:Services){
  const {settings,repo,state,storage}=s;
  switch(name){
+ case "configureMcp":return configureMcp(s);
  case "sync":case "pull":case "showStatus":return syncCommand(name,s);
  case "configureManagedFiles":return v.commands.executeCommand("workbench.action.openSettings", "@id:privateAiConfig.managedPatterns");
  case "openRepository": return openRepo(s);
@@ -80,10 +82,16 @@ export async function command(name:typeof handledCommands[number],s:Services){
    const f=await folder();if(!f)return;
    const uri=f.uri.toString();
    if(name==="linkProject"){
-     const reason=await repo.preflight(settings.remote);if(reason)throw new Blocked(reason);
-     const id=await ui.showQuickPick(await listProfiles(repo.repoDir),{placeHolder:"Link this workspace folder to a profile"});if(!id)return;
-     await linkProject(storage,state,repo,uri,id);
-     if(await ui.showInformationMessage("Project linked. Sync now?","Sync")==="Sync")await syncCommand("sync",s,uri);
+     const profiles=await ui.withProgress({location:v.ProgressLocation.Notification,title:"Loading private profiles"},async()=>{
+       if (!await repo.isCloned()) throw new Blocked("not-connected");
+       return listProfiles(repo.repoDir);
+     });
+     const id=await ui.showQuickPick(profiles,{placeHolder:"Link this workspace folder to a profile"});if(!id)return;
+     await ui.withProgress({location:v.ProgressLocation.Notification,title:"Checking repository and linking project"},
+       ()=>linkProject(storage,state,repo,uri,id,settings.remote));
+     void ui.showInformationMessage("Project linked. Sync now?","Sync").then(action=>{
+       if(action==="Sync") return v.commands.executeCommand("privateAiConfig.sync",uri);
+     });
    }else{
      const p=(await state.listProjects()).find(p=>p.workspaceUri===uri);if(!p)throw new Blocked("not-linked");
      const answer=await ui.showWarningMessage("Unlink this project? Workspace files stay in place.",{modal:true},"Keep ignore block","Remove ignore block");

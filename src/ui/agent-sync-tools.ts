@@ -1,10 +1,11 @@
+import { workspace, readInput, applyInput, describePlan, needsApproval } from "../agent/tools";
 import * as vscode from "vscode";
 import { z } from "zod";
 import { validateDestPath } from "../core/paths";
 import { PendingResolutionError } from "../core/pending";
 import { UnsavedWorkspaceFile } from "../core/sync-engine";
 import { PathError, type Project } from "../core/types";
-import { AgentDecisionError, agentChoices, conflictDetails, prepareDecisions, syncPlanId } from "./agent-sync-plan";
+import { AgentDecisionError, conflictDetails, prepareDecisions, syncPlanId } from "./agent-sync-plan";
 import { languageModelToolHost } from "./language-model-api";
 import { choiceLabel } from "./review-model";
 import { services, type Services } from "./services";
@@ -15,23 +16,6 @@ const shareSetting = "chat.shareConflictContent";
 const autoApplySetting = "chat.autoApplySync";
 const rememberApproval = "Always apply full Chat syncs";
 const autoApplyPermission = "This gives VS Code Chat ongoing permission to write and push full syncs for linked profiles, including agent-merged text. You can revoke it in User Settings.";
-const workspace = z.object({ workspace: z.string().min(1).optional() });
-const planId = z.string().regex(/^[a-f0-9]{64}$/);
-const readInput = workspace.extend({
-  planId, dest: z.string().min(1), hunk: z.number().int().min(1),
-  offset: z.number().int().min(0).optional(),
-});
-const applyInput = workspace.extend({
-  planId,
-  allowPartial: z.boolean().optional(),
-  decisions: z.array(z.object({
-    dest: z.string().min(1),
-    choice: z.enum(["mine", "theirs", "merged", "skip"]),
-    target: z.enum(["origin", "override"]).optional(),
-    resolutions: z.array(z.string().max(1024 * 1024)).optional(),
-  })).max(2_000),
-});
-
 type ToolReply = { status: string };
 type RunExclusive = <T>(work: () => Promise<T>) => Promise<T | undefined>;
 type Target = {
@@ -73,19 +57,8 @@ async function plan(target: Target, _input: z.infer<typeof workspace>, token: vs
   const result = await inspect(target);
   if (token.isCancellationRequested) return { status: "cancelled" };
   if (result.status !== "ready") return result;
-  const { plan, conflicts, skipped } = result;
-  const byPath = new Map(conflicts.map((conflict) => [conflict.dest, conflict]));
-  return {
-    status: plan.items.some(({ action }) => action !== "NONE") ? "ready" : "up-to-date",
-    workspace: target.root, profile: target.project.profileId, branch: target.services.settings.branch,
-    planId: syncPlanId(target.scope, plan), massDeletion: plan.massDeletion, skipped,
-    changes: plan.items.filter(({ action }) => action !== "NONE").map((item) => ({
-      dest: item.dest, action: item.action, conflictKind: item.conflictKind, warnings: item.warnings,
-      choices: agentChoices(item, byPath.get(item.dest)),
-      inheritedFrom: item.origin !== target.project.profileId && item.remote !== undefined ? item.origin : undefined,
-      workspaceExists: item.local !== undefined, colleagueVersionExists: item.remote !== undefined,
-    })),
-  };
+  return describePlan(target.scope, target.root, target.project.profileId, target.services.settings.branch,
+    result.plan, result.conflicts, result.skipped);
 }
 
 async function authorizeChatContent(token: vscode.CancellationToken): Promise<boolean> {
@@ -155,10 +128,7 @@ async function apply(target: Target, input: z.infer<typeof applyInput>, token: v
           blockedConflicts = pendingConflicts;
           return;
         }
-        const canAutoApply = !plan.massDeletion && changeCount === changes.length
-          && !changes.some((item) => item.warnings.length || item.action.startsWith("DELETE_")
-            || (item.action === "CONFLICT" && proposed.get(item.dest) !== "merged"))
-          && !decisions.some((decision) => decision.target === "origin");
+        const canAutoApply = !needsApproval(plan, decisions);
         const config = canAutoApply ? vscode.workspace.getConfiguration("privateAiConfig") : undefined;
         if (changeCount > 0 && !approved && !config?.get<boolean>(autoApplySetting)) {
           const byPath = new Map(decisions.map((decision) => [decision.dest, decision]));

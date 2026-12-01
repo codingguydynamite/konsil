@@ -251,13 +251,12 @@ already in the workspace, so a failed or rejected push loses nothing.
 After a manual PULL, every non-skipped difference between workspace and baseline is a local change
 that the user has seen in the review.
 
-When enabled, a project Git commit change on the same checked-out branch starts a check through
-the same lock and clone preflight. A check fetches and plans without writing workspace files or
-baseline state. In the separate auto-pull mode, a plan may apply only if a baseline exists,
-at least one item changes, and every changing item is a clean remote addition or update to an
-already Git-ignored path. Changing checkout, in-progress Git state, unsaved workspace editors,
-or any other plan action defers to manual Sync. Automatic operations use the same backup and
-write verification, and never publish.
+Auto Sync is a boolean setting enabled by default. A commit change on the same checked-out project
+branch or an upstream update consistent with a push starts a check through the same lock and clone
+preflight. A plan may apply only if a baseline exists, at least one item changes, and every
+changing item is a clean remote addition or update to an already Git-ignored path. Changing
+checkout, in-progress Git state, unsaved workspace editors, or any other plan action defers to
+manual Sync. Automatic operations use the same backup and write verification, and never publish.
 
 ### 7.3 PUSH step
 
@@ -482,6 +481,10 @@ The read dialog also lets users grant both conflict sharing and ongoing full syn
 in one explicit choice. Each permission is stored and can be revoked independently.
 
 ---
+
+### 11.6 External MCP agents
+
+Connecting an external agent explicitly authorizes that linked project for conflict sharing and autonomous full syncs. This is separate from VS Code Chat permissions. The stdio server offers planSync, readConflict and applySync and uses the same clone, lock, baseline, backups and merge validation as the extension. A changed plan requires replanning. Risky decisions require a separate interactive CLI approval of the exact proposal. Unlinking or revoking the connection invalidates access. A headless sync operates on saved files.
 
 ## 12. VS Code surface
 

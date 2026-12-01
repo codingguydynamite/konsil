@@ -9,7 +9,7 @@ import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { BlockReason } from "../core/types";
 import { fail, runGit, validateRemoteUrl } from "./git";
-import { isBranchName } from "./branches";
+import { fetchBranch, isBranchName } from "./branches";
 import { cloneWorkingTree } from "./windows-checkout";
 import {
   applyCloneSetup,
@@ -26,7 +26,6 @@ import {
 
 /** Clone gets the long timeout (SPEC §10.1). */
 const CLONE_TIMEOUT_MS = 300_000;
-const FETCH_TIMEOUT_MS = 300_000;
 
 export interface GitIdentity {
   name: string;
@@ -83,7 +82,7 @@ export class PrivateRepo {
    * resolves; the UI layer asks the user once (SPEC §10.2) and passes the
    * answer here, where it is stored in the clone's local config.
    */
-  async connect(url: string, identity?: GitIdentity): Promise<void> {
+  async connect(url: string, identity?: GitIdentity, existingBranch = false): Promise<void> {
     validateRemoteUrl(url); // throws GitError(kind:'failed') when invalid
     if (!(await isBranchName(this.branch))) fail("Invalid configuration branch");
     if (await this.isCloned()) {
@@ -95,7 +94,7 @@ export class PrivateRepo {
     const staging = await fsp.mkdtemp(path.join(parent, "repo-connect-"));
     try {
       const clone = new PrivateRepo(path.join(staging, "repo"), this.branch);
-      await cloneWorkingTree(url, clone.repoDir, CLONE_TIMEOUT_MS, this.branch);
+      await cloneWorkingTree(url, clone.repoDir, CLONE_TIMEOUT_MS, this.branch, existingBranch);
       await applyCloneSetup(clone, identity);
       await initializeEmptyRemote(clone, url, identity);
       await fsp.rename(clone.repoDir, this.dir);
@@ -131,18 +130,8 @@ export class PrivateRepo {
     }
 
     // 5. After fetch: no commits ahead of origin/<branch>.
-    const fetch = await runGit(["fetch", "origin", this.branch], {
-      cwd: this.dir,
-      timeoutMs: FETCH_TIMEOUT_MS,
-    });
-    if (fetch.code !== 0) {
-      // Auth failures are recognizable without echoing stderr (hard rule 7).
-      const looksAuth =
-        /authenticat|401|403|permission denied|could not read username|invalid credentials/i.test(
-          fetch.stderr
-        );
-      return looksAuth ? "auth" : "offline";
-    }
+    const reason = await fetchBranch(this.dir, this.branch);
+    if (reason) return reason;
     const ahead = await runGit(
       ["rev-list", "--count", `origin/${this.branch}..HEAD`],
       { cwd: this.dir }
@@ -161,8 +150,8 @@ export class PrivateRepo {
   }
 
   /** §10.4: fetch + fast-forward; returns the new HEAD or a blocked result. */
-  fetchAndFastForward(): Promise<string | BlockedResult> {
-    return fetchAndFastForward(this);
+  fetchAndFastForward(alreadyFetched = false): Promise<string | BlockedResult> {
+    return fetchAndFastForward(this, alreadyFetched);
   }
 
   /** §10.4: add + commit the given repo paths; null when nothing to commit. */

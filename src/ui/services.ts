@@ -13,7 +13,7 @@ export function services(ctx:vscode.ExtensionContext){
  const engine=(root:string,ui:SyncUi)=>new SyncEngine(state,repo,{
    ...settings,storage,workspaceRoot:root,
    hasUnsavedChanges: dest => workspaceFileIsDirty(root, dest),
- },ui,async dest=>(await listTracked(root)).has(dest));
+ },ui,async dest=>(await listTracked(root)).has(dest),()=>listTracked(root));
  return {ctx,storage,state,settings,repo,engine};
 }
 export type Services=ReturnType<typeof services>;

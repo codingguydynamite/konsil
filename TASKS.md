@@ -426,3 +426,40 @@ and retain draft edits and file selection when going back to sync review.
 **Tests:** Two-sided marker rendering and validation, Edit and Back with a changed draft, and
 reopening and explicitly applying the edited block.
 **Done:** npm run check passes and a patch VSIX is available.
+
+### T43 - Make managed paths and Git history guidance discoverable
+**Read:** SPEC §5.1-5.2, §9, §12.
+**Files:** VSIX manifest, settings reader, command dispatcher, outside-sync action, and README.
+**Do:** Open the managed path list from the view title and Command Palette. Keep the existing defaults and document how to skip existing profile paths. Label the history action as a guide for manual history removal.
+**Tests:** Settings routing, default parity and replacement, and the history guide action.
+**Done:** npm run check passes and a patch VSIX is available.
+
+### T44 - Automatically sync compatible text edits
+**Read:** SPEC §6, §7.4-7.5, §8.1.
+**Files:** Sync snapshot, profile history, three-way merge, and sync integration tests.
+**Do:** Recover an incoming update when a text file without a baseline matches a committed
+version of the profile file. Use line ranges to merge adjacent edits that Git groups into a
+conflict. Send overlapping edits and versions without a verified common base to review.
+**Tests:** Incoming updates after linking, baseline and backup verification, independently
+added and recreated files, adjacent replacements and insertions, and overlapping edits.
+**Done:** npm run check passes and a patch VSIX is available.
+
+### T45 - Finish Sync after the last required decision
+**Read:** SPEC §7.1, §7.2, §7.4, §8.3, §15.
+**Files:** Review UI, conflict review and publication tests, and README.
+**Do:** Let interactive Sync continue after the last required decision. Keep file resolution
+explicit, and keep the final Apply to workspace action in the Pull conflict review.
+**Tests:** Sync finishes after draft acceptance, cancellation remains available while a decision
+is outstanding, and Pull applies locally after its confirmation. Verify backup, Git publication
+and an up-to-date follow-up Sync.
+**Done:** npm run check passes and a patch VSIX is available.
+
+### T46 - Remove the endpoint provider and keep unit tests
+**Read:** SPEC §11, §12, §15.
+**Files:** Extension manifest, settings, conflict review, agent tools, testing setup, and docs.
+**Do:** Remove the extension's endpoint provider and its commands and settings. Keep VS Code
+Chat tools and move their consent to the Chat setting. Retire the integration and Electron
+suites along with obsolete and redundant unit cases.
+**Tests:** Chat conflict sharing and sync approval, merge decisions, safe workspace writes,
+and path guards with simulated symlinks.
+**Done:** npm run check passes and the VSIX is available.

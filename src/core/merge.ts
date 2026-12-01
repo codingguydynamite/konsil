@@ -2,6 +2,7 @@ import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runGit } from "../git/git";
+import { mergeDisjointRanges } from "./merge-ranges";
 import type { Segment } from "./types";
 
 export function parseSegments(text: string, markerSize: number): Segment[] {
@@ -37,10 +38,15 @@ export function isValidJson(text: string): boolean {
 }
 
 export async function mergeText(local: string, base: string, remote: string) {
+  const contents = {
+    local: local.replace(/\r\n?/g, "\n"),
+    base: base.replace(/\r\n?/g, "\n"),
+    remote: remote.replace(/\r\n?/g, "\n"),
+  };
   const dir = await fs.mkdtemp(join(tmpdir(),"pacm-merge-"));
   try {
-    for (const [name,text] of Object.entries({local,base,remote})) {
-      await fs.writeFile(join(dir,name),text.replace(/\r\n?/g,"\n"),{mode:0o600});
+    for (const [name,text] of Object.entries(contents)) {
+      await fs.writeFile(join(dir,name),text,{mode:0o600});
     }
     const run = async (size: number) => {
       const result = await runGit(["merge-file","-p","--diff3","--marker-size="+size,"-L","local","-L","base","-L","remote","local","base","remote"],{cwd:dir});
@@ -49,6 +55,10 @@ export async function mergeText(local: string, base: string, remote: string) {
     };
     const merged = await run(15);
     if (!merged.code) return {clean:true as const,text:merged.stdout};
+    if (contents.base) {
+      const text = await mergeDisjointRanges(dir, contents.base, contents.local, contents.remote);
+      if (text !== undefined) return {clean:true as const,text};
+    }
     const segments = parseSegments(merged.stdout,15);
     const markerText = (await run(7)).stdout;
     return {clean:false as const,segments,markerText};

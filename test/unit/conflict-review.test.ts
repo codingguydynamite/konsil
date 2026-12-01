@@ -58,7 +58,7 @@ vi.mock("vscode", () => ({
 vi.mock("../../src/ui/virtual-docs", () => ({ showDiff: vi.fn() }));
 
 it.each([
-  { actions: ["Select", "Apply"], outcome: "Apply" },
+  { actions: ["Select"], outcome: "Apply" },
   { actions: ["Select", "Cancel"], outcome: "Cancel" },
   { actions: ["Apply"], outcome: "Apply" },
 ])("cleans up the manual draft after $actions", async ({ actions, outcome }) => {
@@ -84,6 +84,11 @@ it.each([
     }],
     massDeletion: false,
   };
+  const conflicts = [conflict];
+  if (outcome === "Cancel") {
+    plan.items.push({ ...plan.items[0], dest: "CLAUDE.md" });
+    conflicts.push({ ...conflict, dest: "CLAUDE.md" });
+  }
 
   for (const action of actions) mocks.planAction.mockReturnValueOnce(action);
   mocks.showQuickPick.mockResolvedValue({ choice: "merged" });
@@ -99,12 +104,13 @@ it.each([
     return "Use this file";
   });
 
-  const result = await new ReviewUi(services, root, project).review(plan, [conflict]);
+  const result = await new ReviewUi(services, root, project).review(plan, conflicts);
   if (outcome === "Apply") {
     expect(result).toEqual([{ dest, choice: "merged", mergedContent: Uint8Array.from(Buffer.from("resolved\n")) }]);
   } else {
     expect(result).toBeUndefined();
   }
+  expect(mocks.planAction).toHaveBeenCalledTimes(actions.length);
   expect(mocks.showWarning).toHaveBeenCalledWith(expect.stringMatching(/conflict markers/i), "Keep editing");
   await expect(readdir(join(storage, "pending", project.id))).resolves.toEqual([]);
   await expect(readFile(workspaceFile, "utf8")).resolves.toBe("mine\n");

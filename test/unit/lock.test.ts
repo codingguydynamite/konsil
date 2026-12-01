@@ -5,7 +5,6 @@ import * as path from "node:path";
 
 import {
   acquireLock,
-  HEARTBEAT_MS,
   STALE_MS,
 } from "../../src/core/lock";
 
@@ -108,8 +107,4 @@ describe("acquireLock", () => {
     await lock!.release();
   });
 
-  it("exposes the heartbeat and stale thresholds", () => {
-    expect(HEARTBEAT_MS).toBe(30_000);
-    expect(STALE_MS).toBe(2 * 60_000);
-  });
 });

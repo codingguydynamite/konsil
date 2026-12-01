@@ -20,6 +20,8 @@ interface GitChangeCheck {
   isCurrent?: () => boolean;
 }
 
+type BlockedSync = Extract<SyncResult, { status: "blocked" }>;
+
 function isCleanPull(plan: SyncPlan): boolean {
   return !plan.massDeletion && plan.items.every((item) =>
     !item.needsDecision && !item.warnings.length &&
@@ -36,27 +38,44 @@ export class UnsavedWorkspaceFile extends Error {
 export class SyncEngine {
   constructor(private state:StateStore, private repo:PrivateRepo, private settings:EngineSettings,
     private ui:SyncUi,private isTracked:Tracked){}
-  sync(project:Project,mode:"pull"|"sync"):Promise<SyncResult>{
-    return this.run(project, mode);
+  sync(project:Project,mode:"pull"|"sync",options?:{reviewEveryRound:boolean}):Promise<SyncResult>{
+    return this.run(project, mode, undefined, options?.reviewEveryRound);
+  }
+
+  inspect(project: Project) {
+    return this.withReadyRepo(project, async () => {
+      const tip = await this.repo.fetchAndFastForward();
+      if (typeof tip !== "string") return tip;
+      const skipped = new Set<string>();
+      const { plan, conflicts } = await this.readSnapshot(project, skipped, true);
+      for (const { dest } of plan.items) this.assertSaved(dest);
+      return { status: "ready" as const, plan, conflicts, skipped: [...skipped] };
+    });
   }
 
   checkAfterGitChange(project: Project, options: GitChangeCheck): Promise<SyncResult> {
     return this.run(project, "pull", options);
   }
 
-  private async run(project:Project,mode:"pull"|"sync",check?:GitChangeCheck):Promise<SyncResult>{
+  private async withReadyRepo<T>(project:Project,work:()=>Promise<T>):Promise<T|BlockedSync>{
     if(this.state.projectIdFor(project.workspaceUri)!==project.id)throw new Error("Project identity mismatch");
     const lock=await acquireLock(this.settings.storage);
     if(!lock)return {status:"blocked",reason:"locked"};
     try {
       const reason=await this.repo.preflight(this.settings.remote);
       if(reason)return {status:"blocked",reason};
+      return await work();
+    } finally {await lock.release();}
+  }
+
+  private run(project:Project,mode:"pull"|"sync",check?:GitChangeCheck,reviewEveryRound=false):Promise<SyncResult>{
+    return this.withReadyRepo<SyncResult>(project,async()=>{
       const skipped=new Set<string>();
       for(let round=0;round<(this.settings.maxRetries??3);round++){
         const tip=await this.repo.fetchAndFastForward();
         if(typeof tip!=="string")return tip;
         const choices=new Map<string,PublishChoice>();
-        const result=await this.pull(project,tip,skipped,round===0,choices,check);
+        const result=await this.pull(project,tip,skipped,round===0,choices,check,reviewEveryRound);
         if(mode==="pull" || result.status==="cancelled")return result;
         const outcome=await publish(this.repo,this.state,project,tip,choices,skipped,this.isTracked,this.settings.workspaceRoot);
         if(outcome==="empty")return result;
@@ -65,13 +84,19 @@ export class SyncEngine {
       const latest=await this.repo.fetchAndFastForward();
       if(typeof latest!=="string")return latest;
       return {status:"pulled-not-pushed",detail:"Remote kept moving",skipped:[...skipped]};
-    } finally {await lock.release();}
+    });
   }
 
-  private async pull(project:Project,tip:string,skipped:Set<string>,first:boolean,publishChoices:Map<string,PublishChoice>,check?:GitChangeCheck):Promise<SyncResult>{
-    const root=this.settings.workspaceRoot??fileURLToPath(project.workspaceUri), baseline=await this.state.readBaseline(project.id);
-    const {plan,conflicts,merged,remote}=await snapshot(root,this.repo.repoDir,baseline,project.profileId,
-      this.settings,this.isTracked,this.state,skipped);
+  private async readSnapshot(project:Project,skipped:Set<string>,readOnly=false){
+    const root=this.settings.workspaceRoot??fileURLToPath(project.workspaceUri);
+    const baseline=await this.state.readBaseline(project.id,{readOnly});
+    return {root,baseline,...await snapshot(root,this.repo.repoDir,baseline,project.profileId,
+      this.settings,this.isTracked,this.state,skipped)};
+  }
+
+  private async pull(project:Project,tip:string,skipped:Set<string>,first:boolean,publishChoices:Map<string,PublishChoice>,
+    check:GitChangeCheck|undefined,reviewEveryRound:boolean):Promise<SyncResult>{
+    const {root,baseline,plan,conflicts,merged,remote}=await this.readSnapshot(project,skipped);
     const changed=plan.items.some(i=>i.action!=="NONE");
     if(check){
       check.onPlan(plan);
@@ -79,7 +104,7 @@ export class SyncEngine {
     } else {
       for (const { dest } of plan.items) this.assertSaved(dest);
     }
-    const review=!check && changed && (first || plan.items.some(i=>i.needsDecision));
+    const review=!check && (reviewEveryRound || (changed && (first || plan.items.some(i=>i.needsDecision))));
     const decisions=review?await this.ui.review(plan,conflicts):[];
     if(!decisions)return {status:"cancelled",skipped:[...skipped]};
     const choices=new Map(decisions.map(d=>[d.dest,d]));

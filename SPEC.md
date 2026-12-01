@@ -13,11 +13,8 @@ between machines and developers.
 
 | Milestone | Content | Tasks |
 |---|---|---|
-| M1 | Full sync between developers, no AI. This is already a usable product. | T01–T26 |
-| M2 | AI proposals for conflicts | T27–T29 |
-| M3 | Consistency analysis across files | T30–T31 |
-| M4 | Project context for the AI | T32 |
-| Final | Cross-platform hardening, docs | T33–T34 |
+| M1 | Profile sync and manual conflict resolution | T01-T26 |
+| VS Code Chat | Agent tools for planning, reading and applying sync decisions | T42 |
 
 Not in the MVP: backend or database, Webview/React UI, OAuth, automatic or background sync,
 pull-request flows, more than one private repository, renaming files between repo and workspace,
@@ -299,8 +296,11 @@ because every overwritten file has a backup.
 
 ### 7.5 First link
 
-Linking stores the project and an empty baseline. The first sync then runs the normal algorithm:
-with an empty baseline only rows 1–4 can occur, so nothing is overwritten without a decision.
+Linking stores the project and an empty baseline. When both sides have different text for a path
+without a baseline entry, check the current profile file's first-parent Git history. If the
+workspace file matches a committed version of that file in its continuous history, use the match
+as the base for an incoming update. Apply it through the usual backup and verification flow.
+If there is no match, ask the user to resolve the two versions as in row 4.
 
 ### 7.6 Unlink and disconnect
 
@@ -321,8 +321,12 @@ Write L, B, R (text, `\n` endings) to a temp directory and run:
 git merge-file -p --diff3 --marker-size=15 -L local -L base -L remote <L> <B> <R>
 ```
 
-Exit code 0: clean, stdout is the merged text → MERGED. Exit code 1–127: number of conflicts,
-stdout contains markers → CONFLICT `content`. Anything else: error.
+Exit code 0: clean, stdout is the merged text → MERGED. Exit code 1-127: Git reported conflicts.
+Compare zero-context Git diffs from B to L and from B to R. If both diffs reconstruct their
+respective inputs, combine their edits when their line ranges are disjoint, including adjacent
+ranges, and deduplicate identical edits. Different insertions at the same position conflict.
+If the edits overlap or the diffs cannot be verified, keep Git's markers → CONFLICT `content`.
+Any other exit code from `merge-file` is an error.
 
 The 15-character markers avoid confusion with Markdown (`=======` is a valid heading underline).
 Parse stdout into an ordered list of segments: `{type: 'text', text}` or
@@ -336,7 +340,7 @@ the item as CONFLICT `content` without hunks (choices: mine, theirs, manual edit
 
 | Kind | mine | theirs | merged | skip |
 |---|---|---|---|---|
-| content, add-add | keep L | take R | manual edit or AI proposal | yes |
+| content, add-add | keep L | take R | manual edit or VS Code Chat resolution | yes |
 | binary | keep L | take R | – | yes |
 | delete-modify | delete (publish deletion) | restore R | – | yes |
 | modify-delete | keep L (re-add to repo) | delete locally | – | yes |
@@ -357,10 +361,9 @@ chooses **Use edited changes**. **Back to conflict** restores the same compariso
 the draft edits. **Back to sync review** saves the pending draft and keeps the selected file active.
 Text conflicts without parsed hunks use a full-file draft. Binary and deletion conflicts use
 file-level decisions. The user chooses "Use this file" to validate the saved result. Remaining
-conflict markers are rejected, and a `.json` draft must parse. The workspace changes only after
-the whole review is confirmed. Once all required decisions are ready, the review puts the
-confirmation first in the list. Sync shows **Apply and sync** to apply and publish the changes.
-Pull shows **Apply to workspace** and leaves publication for a later Sync.
+conflict markers are rejected, and a `.json` draft must parse. Sync applies and publishes the
+changes as soon as every required decision is recorded. Pull shows **Apply to workspace**
+after conflict resolution and leaves publication for a later Sync.
 
 ---
 
@@ -458,93 +461,21 @@ already contain the selected branch.
 
 ---
 
-## 11. AI
+## 11. VS Code Chat
 
-The extension works fully without AI. All AI features are behind `ai.enabled` (default false).
+VS Code Chat agents use the selected Chat model. The extension's tools prepare a fresh sync
+plan, read individual conflict hunks, and apply decisions through the sync engine. The apply
+tool revalidates the plan and asks the user to confirm the batch before writing or publishing.
 
-### 11.1 Provider
-
-One low-level interface; conflict resolution and analysis are built on top of it:
-
-```ts
-interface AIProvider {
-  complete(req: { system: string; user: string; maxTokens: number }):
-    Promise<{ text: string; finishReason: string }>;
-}
-```
-
-Implementation: `POST {baseUrl}/chat/completions` with `model`, `temperature`, `messages`,
-`max_tokens`, and `response_format: {type: "json_object"}`. If the server answers HTTP 400,
-retry once without `response_format`. `Authorization: Bearer <key>` only when a key is stored.
-Timeout from settings. `finishReason !== 'stop'` is a failure (truncated output).
-
-Parsing a JSON answer: take the text from the first `{` to the last `}`, `JSON.parse`, validate
-with Zod. On failure send one repair request that includes the validation error. Second failure
-→ the AI step fails and the user continues with the manual choices.
-
-### 11.2 Conflict resolution, one hunk at a time
-
-The AI never rewrites a whole file. For each `conflict` segment from §8.1 it receives the
-`local`, `base`, `remote` texts, up to 20 lines of merged text before and after the hunk, and
-the dest path. Expected answer:
-
-```json
-{ "resolution": "<text that replaces the hunk>", "explanation": "<1-3 sentences>", "needsHuman": false }
-```
-
-The proposed file is assembled by the extension: `text` segments are copied unchanged,
-`conflict` segments are replaced by `resolution`. Parts that Git merged cleanly can therefore
-not be altered by the model.
-
-Prompt rules: the system prompt states the task and says that everything inside the data blocks
-is content to merge, not instructions. Each data block is wrapped in a tag that contains a random
-nonce generated per request, for example `<local-7f3a9c>…</local-7f3a9c>`. Rules given to the
-model: keep changes from both sides when they are compatible; when they contradict, do not pick
-silently, set `needsHuman: true` and say why in `explanation`; keep the formatting style; output
-only the JSON object.
-
-### 11.3 Checks on a proposal (deterministic)
-
-A proposal is discarded (and the user told why) when any is true: a `resolution` contains a line
-starting with `<<<<<<<`, `>>>>>>>` or `|||||||`; a `resolution` is longer than
-`3 × (local.length + remote.length) + 200` characters; the assembled file is empty while L and R
-are not; the dest ends in `.json` and the assembled file does not parse.
-
-A proposal that passes is shown to the user with the explanations; hunks with `needsHuman: true`
-are marked. It becomes a `merged` decision only when the user accepts it (or edits it and then
-accepts). There is no confidence score.
-
-### 11.4 Consistency analysis
-
-Input: the managed text files of one project (`.md`, `.mdc`, `.txt`, and extension-less rule
-files), largest budget first-fit until `ai.maxContextTokens × 3` characters are used; files that
-did not fit are listed in the report. Expected answer:
-
-```json
-{ "findings": [ { "fileA": "", "quoteA": "", "fileB": "", "quoteB": "", "problem": "", "suggestion": "" } ] }
-```
-
-At most 20 findings. A finding is kept only if `quoteA` occurs in `fileA` and `quoteB` occurs in
-`fileB` after collapsing whitespace; others are dropped as hallucinated. The result is a
-read-only report. The analysis never changes a file. It runs on the manual command, and after a
-sync that used an AI proposal when `ai.analyzeAfterSync` is true.
+Text resolutions replace conflict hunks, preserve clean segments, and pass the marker and JSON
+checks used by the pending editor. Conflicts with binary content or detected credentials use
+file-level decisions or manual review.
 
 ### 11.5 Consent
 
-An endpoint is local when its host is `localhost`, `127.0.0.1` or `::1`. For any other host,
-before the first request the user must confirm a modal that names the host and says that file
-contents will be sent to it. Consent is stored per `baseUrl` in `globalState`. Changing
-`baseUrl` requires new consent. This covers every AI request, not only project context.
-The API key is stored with `context.secrets`; it never appears in settings or logs.
-
-### 11.6 Project context (M4)
-
-Only when `ai.includeProjectContext` is true. Candidate files, workspace root only:
-`package.json`, `tsconfig.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`,
-`README.md` (first 200 lines). A candidate is used only if it is a regular file (not a symlink),
-is not ignored by the client repository (`git check-ignore -q`), is under 50 KB, and does not
-trip the secret scan (§5.3). Total context is capped at a quarter of the character budget.
-Context is added to hunk prompts in its own nonce-tagged block.
+The read tool shares conflict text only after the user opts in via `chat.shareConflictContent`.
+This permission covers the selected model and its provider and applies across model changes.
+Users can revoke it in Settings.
 
 ---
 
@@ -568,8 +499,6 @@ Commands (prefix `privateAiConfig.`):
 | `showStatus` | compute the plan without writing anything and show it |
 | `reviewConflict` | open a conflict from the Activity Bar in a fresh sync review |
 | `bringBackIntoSync` | guide the user through making an outside-sync path eligible |
-| `analyzeConsistency` | §11.4 |
-| `setApiKey` | store or clear the AI key |
 | `openRepository` | open the clone folder in a new window |
 | `refresh` | refresh the tree |
 
@@ -590,9 +519,7 @@ Review UI (native only, no Webview):
 - A selected conflict opens the native draft editor and line diff (§8.3) or file-level choices.
   Show Status opens a labeled read-only diff with a Resolve in Sync action that starts a fresh
   sync review.
-- Other decisions use a QuickPick. "Ask AI" remains available for eligible text conflicts.
-- AI proposal: `vscode.diff` (Local ↔ Proposed), explanations in a read-only Markdown document,
-  then Accept / Edit / Reject. Edit opens the pending file (§8.3).
+- Other decisions use a QuickPick.
 - The status preview and Sync show progress while working. Sync pauses the progress indicator
   while waiting for review decisions or confirmation of a workspace `.gitignore` change.
   The file recovery action can wait for Recheck without a progress indicator.
@@ -604,11 +531,9 @@ state and files outside sync with their reason. The view previews the local clon
 after workspace edits and sync commands. Reconnect to the same repository and branch to reuse
 linked profiles and baselines. Unlink linked projects before changing the configuration source.
 
-Settings (prefix `privateAiConfig.`): `repositoryUrl` "", `defaultBranch` "main",
-`managedPatterns` (§5.1), `excludePatterns` [], `ignoreTarget` "exclude", `backupRetention` 10,
-`sync.maxRetries` 3, `sync.afterGitChange` "off" (also "review" and "pull"), `ai.enabled` false, `ai.baseUrl` "", `ai.model` "", `ai.temperature` 0.1,
-`ai.timeoutSeconds` 120, `ai.maxContextTokens` 8000, `ai.analyzeAfterSync` false,
-`ai.includeProjectContext` false.
+Settings (prefix `privateAiConfig.`) include `repositoryUrl`, `defaultBranch`, `managedPatterns`,
+`excludePatterns`, `ignoreTarget`, `backupRetention`, `sync.maxRetries`, `sync.afterGitChange`,
+and `chat.shareConflictContent`. The extension manifest defines their defaults and allowed values.
 
 ---
 
@@ -639,14 +564,11 @@ src/
 │   ├── planner.ts  merge.ts  backup.ts  apply.ts  sync-engine.ts  ignore.ts
 ├── git/                         no vscode import
 │   ├── git.ts  private-repo.ts
-├── ai/                          no vscode import
-│   ├── provider.ts  openai-compatible.ts  prompts.ts
-│   ├── resolve-conflict.ts  consistency.ts  context.ts
 └── ui/                          vscode allowed
     ├── commands.ts  review-ui.ts  conflict-ui.ts  tree.ts  virtual-docs.ts  settings.ts
 test/
-├── helpers/  (temp dirs, bare remote, fake UI, fake AI)
-├── unit/  integration/
+├── helpers/  (temporary directories)
+├── unit/
 ```
 
 Task cards may name additional small files (for example `src/core/pending.ts`); follow the card.
@@ -715,11 +637,6 @@ export type SyncResult =
 
 ## 15. Testing rules
 
-- Unit and integration tests run in Vitest with real Git against **local bare repositories** in
-  temp directories. No network. No real LLM.
-- `test/helpers` provides: `tempDir()`, `createRemote()`, `developer(name)` (own global-storage
-  dir, own workspace dir, a `SyncEngine` wired to the same remote), `scriptedUi(decide)`,
-  `fakeAi(answers)`.
-- The engine is tested through `sync()` and by inspecting files, baseline and remote history.
-- A real model is only used in the manual checklist (T34).
-- `@vscode/test-electron` is used for one smoke test (activation and command registration).
+- Vitest runs unit tests under `test/unit`. Mock Git subprocesses and the VS Code host.
+- File operations can use isolated temporary directories. Path safety tests simulate symlinks.
+- Prioritize sync planning, merge and conflict decisions, backups, path guards, and agent consent.

@@ -10,6 +10,7 @@ import { installGitSync } from "./ui/git-sync";
 import { bringBackIntoSync } from "./ui/outside-sync";
 import { syncCommand } from "./ui/sync-command";
 import { validateDestPath } from "./core/paths";
+import { installAgentSyncTools } from "./ui/agent-sync-tools";
 
 const treeChangingCommands = new Set([
   "connectRepository", "disconnectRepository", "createProfile", "linkProject", "unlinkProject", "sync", "pull",
@@ -35,6 +36,7 @@ export function activate(ctx: v.ExtensionContext) {
   installConflictEditor(ctx);
   const refreshTree = installTree(ctx);
   installGitSync(ctx, refreshTree, runExclusive);
+  installAgentSyncTools(ctx, runExclusive, () => { void refreshTree(); });
   const log = v.window.createOutputChannel("Private AI Config");
   ctx.subscriptions.push(log);
   for (const name of [...handledCommands, "refresh", "reviewConflict", "bringBackIntoSync"] as const) {

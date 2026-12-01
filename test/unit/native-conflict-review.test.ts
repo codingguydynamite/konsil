@@ -38,7 +38,7 @@ vi.mock("vscode", () => ({
   },
 }));
 
-it("opens the selected conflict directly and waits for the final Apply", async () => {
+it("opens the selected conflict directly and syncs after the draft is accepted", async () => {
   const root = await tempDir();
   const storage = await tempDir();
   const dest = "AGENTS.md";
@@ -55,12 +55,12 @@ it("opens the selected conflict directly and waits for the final Apply", async (
   mocks.open.mockImplementation(() => new Promise((finish) => { resolve = finish; }));
   const pending = new ReviewUi({ storage } as Services, root, project, dest).review(plan, [conflict]);
   await vi.waitFor(() => expect(mocks.open).toHaveBeenCalledOnce());
-  expect(mocks.open.mock.calls[0][0].text).toMatch(/Workspace[\s\S]+Last synced version[\s\S]+Private profile/);
+  expect(mocks.open.mock.calls[0][0].text).toMatch(/Your changes[\s\S]+Colleague's changes/);
   expect(mocks.diff).not.toHaveBeenCalled();
   expect(mocks.quickPick).not.toHaveBeenCalled();
   expect(mocks.planStep).not.toHaveBeenCalled();
   const decision: Decision = { dest, choice: "merged", mergedContent: Buffer.from("resolved\n") };
   resolve(decision);
   await expect(pending).resolves.toEqual([decision]);
-  expect(mocks.planStep).toHaveBeenCalledOnce();
+  expect(mocks.planStep).not.toHaveBeenCalled();
 });

@@ -5,7 +5,7 @@ import { contentHash, isBinary } from "../core/hash";
 import { resolveInside } from "../core/paths";
 import { clearPending } from "../core/pending";
 import type { Choice, ConflictData, Decision, PlanItem, Project, SyncPlan, SyncUi } from "../core/types";
-import { askAiForConflict, conflictMarkerText, editConflict } from "./conflict-ui";
+import { conflictMarkerText, editConflict } from "./conflict-ui";
 import { allowedChoices, choiceLabel, rows, type ReviewRow } from "./review-model";
 import type { Services } from "./services";
 import { showDiff } from "./virtual-docs";
@@ -13,7 +13,7 @@ import { renderConflictDraft } from "./conflict-blocks";
 import { hasConflictEditor, openConflictEditor } from "./conflict-editor";
 import { colleagueChanges, yourChanges } from "./conflict-labels";
 
-type DraftDirectory = (newDraft?: boolean) => Promise<string>;
+type DraftDirectory = () => Promise<string>;
 type ReviewMode = "sync" | "pull";
 
 function printable(bytes?: Uint8Array): string {
@@ -58,9 +58,6 @@ async function pickPlanRow(
 }
 
 export class ReviewUi implements SyncUi {
-  private readonly aiDecisions = new WeakSet<Decision>();
-  private appliedAiResolution = false;
-
   constructor(
     private readonly services: Services,
     private readonly root: string,
@@ -70,10 +67,6 @@ export class ReviewUi implements SyncUi {
     private readonly resolveInSync: (dest: string) => PromiseLike<unknown> =
       (dest) => vscode.commands.executeCommand("privateAiConfig.reviewConflict", project.workspaceUri, dest),
   ) {}
-
-  get acceptedAi(): boolean {
-    return this.appliedAiResolution;
-  }
 
   private async diff(item: PlanItem, conflict?: ConflictData, readOnlyPreview = false): Promise<boolean> {
     const repoPath = "profiles/" + item.origin + "/files/" + item.dest;
@@ -99,13 +92,10 @@ export class ReviewUi implements SyncUi {
     fileOnly = false,
     compare = false,
   ): Promise<Decision | undefined> {
-    const options: { label: string; choice: Choice | "ask-ai" | "compare" }[] = allowedChoices(item)
+    const options: { label: string; choice: Choice | "compare" }[] = allowedChoices(item)
       .filter((choice) => !fileOnly || choice !== "merged")
       .map((choice) => ({ label: choiceLabel(item, choice), choice }));
     if (compare) options.push({ label: "Compare full versions", choice: "compare" });
-    const aiConflict = conflict?.segments?.some((segment) => segment.type === "conflict") &&
-      this.services.settings.ai.enabled ? conflict : undefined;
-    if (aiConflict) options.unshift({ label: "Ask AI", choice: "ask-ai" });
 
     while (true) {
       const pick = await vscode.window.showQuickPick(options, {
@@ -118,15 +108,6 @@ export class ReviewUi implements SyncUi {
         if (await vscode.window.showInformationMessage("Compare the versions, then choose a file-level action.", "Choose action") !== "Choose action") return;
         continue;
       }
-      if (pick.choice === "ask-ai") {
-        if (!aiConflict) continue;
-        const resolved = await askAiForConflict(this.services, this.root, aiConflict, () => getPendingDir(true));
-        if (resolved === undefined) continue;
-        const decision: Decision = { dest: item.dest, choice: "merged", mergedContent: resolved };
-        this.aiDecisions.add(decision);
-        return this.chooseTarget(item, decision);
-      }
-
       const decision: Decision = { dest: item.dest, choice: pick.choice };
       if (pick.choice === "merged" && item.action === "CONFLICT") {
         const markers = conflict && conflictMarkerText(conflict);
@@ -153,9 +134,7 @@ export class ReviewUi implements SyncUi {
       dest: item.dest, text, draftDir: await getPendingDir(), workspaceText: printable(conflict.local),
       choose: () => this.choose(item, conflict, getPendingDir, true),
     });
-    return decision?.choice === "merged" && !this.aiDecisions.has(decision)
-      ? this.chooseTarget(item, decision)
-      : decision;
+    return decision?.choice === "merged" ? this.chooseTarget(item, decision) : decision;
   }
 
   private async chooseTarget(item: PlanItem, decision: Decision): Promise<Decision | undefined> {
@@ -182,21 +161,17 @@ export class ReviewUi implements SyncUi {
       if (statusOnly) void vscode.window.showInformationMessage("No pending changes in the local preview.");
       return [];
     }
-    const projectPending = "pending/" + this.project.id + "/";
-    const manualPath = projectPending + randomUUID();
-    const usedPaths = new Set<string>();
-    const getPendingDir: DraftDirectory = async (newDraft = false) => {
-      const pendingPath = newDraft ? projectPending + randomUUID() : manualPath;
+    const pendingPath = "pending/" + this.project.id + "/" + randomUUID();
+    let usedDraft = false;
+    const getPendingDir: DraftDirectory = async () => {
       const dir = await resolveInside(this.services.storage, pendingPath);
-      usedPaths.add(pendingPath);
+      usedDraft = true;
       return dir;
     };
     try {
       return await this.reviewPlan({ ...plan, items }, conflicts, statusOnly, getPendingDir);
     } finally {
-      await Promise.all([...usedPaths].map(async (pendingPath) => {
-        await clearPending(await resolveInside(this.services.storage, pendingPath));
-      }));
+      if (usedDraft) await clearPending(await resolveInside(this.services.storage, pendingPath));
     }
   }
 
@@ -214,22 +189,21 @@ export class ReviewUi implements SyncUi {
     this.initialDest = undefined;
     const useEditor = hasConflictEditor();
     while (true) {
+      const ready = plan.items.every((item) => !item.needsDecision || decisions.has(item.dest));
+      if (!statusOnly && this.mode === "sync" && ready) break;
+
       const items = reviewRows.map((row) => {
         const decision = row.item && decisions.get(row.item.dest);
         if (!row.item || !decision) return row;
-        let selected = choiceLabel(row.item, decision.choice);
-        if (this.aiDecisions.has(decision)) selected = "Use AI resolution";
-        else if (decision.choice === "merged" && row.item.action === "CONFLICT") selected = "Use edited resolution";
+        const selected = decision.choice === "merged" && row.item.action === "CONFLICT"
+          ? "Use edited resolution" : choiceLabel(row.item, decision.choice);
         const description = [row.description, selected].filter(Boolean).join(" · ");
         const label = useEditor && row.item.action === "CONFLICT"
           ? `${decision.choice === "skip" ? "Skipped" : "Resolution ready"}  ${row.item.dest}` : row.label;
         return { ...row, label, description };
       });
-      const ready = plan.items.every((item) => !item.needsDecision || decisions.has(item.dest));
-      const confirmation = !statusOnly && useEditor && conflicts.length && ready
-        ? this.mode === "sync"
-          ? { label: "Apply and sync", description: "Update workspace files and publish approved changes to the private repository" }
-          : { label: "Apply to workspace", description: "Keep the resolution local until you run Sync" }
+      const confirmation = !statusOnly && this.mode === "pull" && useEditor && conflicts.length && ready
+        ? { label: "Apply to workspace", description: "Keep the resolution local until you run Sync" }
         : undefined;
       const pick = initial ?? await pickPlanRow(items, statusOnly, confirmation, activeDest);
       initial = undefined;
@@ -247,11 +221,7 @@ export class ReviewUi implements SyncUi {
           if (conflict && useEditor) reviewedConflict = true;
           decisions.set(item.dest, decision);
         }
-        if (!reviewedConflict && plan.items.every((item) => !item.needsDecision || decisions.has(item.dest))) {
-          const applied = [...decisions.values()];
-          this.appliedAiResolution ||= applied.some((decision) => this.aiDecisions.has(decision));
-          return applied;
-        }
+        if (!reviewedConflict && plan.items.every((item) => !item.needsDecision || decisions.has(item.dest))) break;
         continue;
       }
       activeDest = pick.dest;
@@ -279,5 +249,6 @@ export class ReviewUi implements SyncUi {
         if (decision) decisions.set(decision.dest, decision);
       }
     }
+    return [...decisions.values()];
   }
 }

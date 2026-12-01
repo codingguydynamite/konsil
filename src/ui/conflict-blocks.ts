@@ -11,7 +11,6 @@ export interface ConflictBlock {
   start: number;
   end: number;
   local: string;
-  base: string;
   remote: string;
 }
 
@@ -41,7 +40,7 @@ export function conflictBlocks(draft: string): ConflictBlock[] {
     const value = match[0];
     const marker = value.replace(/\r?\n$/, "");
     if (marker === startMarker) {
-      block = { line, start: match.index, local: "", base: "", remote: "" };
+      block = { line, start: match.index, local: "", remote: "" };
       part = "local";
     } else if (block) {
       if (marker === divider && part === "local") part = "remote";

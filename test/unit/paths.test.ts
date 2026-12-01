@@ -1,15 +1,15 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import * as os from "node:os";
-import * as fsp from "node:fs/promises";
+import { describe, it, expect, vi } from "vitest";
 import * as path from "node:path";
 import {
   validateDestPath,
   resolveInside,
-  isSymlink,
   toPosix,
   hasCaseCollision,
 } from "../../src/core/paths";
 import { PathError } from "../../src/core/types";
+
+const filesystem = vi.hoisted(() => ({ lstat: vi.fn(), realpath: vi.fn() }));
+vi.mock("node:fs/promises", () => filesystem);
 
 describe("validateDestPath", () => {
   const bad: Array<[string, string]> = [
@@ -61,49 +61,29 @@ describe("hasCaseCollision", () => {
   });
 });
 
-describe("isSymlink", () => {
-  let dir: string;
-  beforeEach(async () => {
-    dir = await fsp.mkdtemp(path.join(os.tmpdir(), "pai-islink-"));
-  });
-  afterEach(async () => {
-    await fsp.rm(dir, { recursive: true, force: true });
-  });
-
-  it("is false for a regular file", async () => {
-    const f = path.join(dir, "file.txt");
-    await fsp.writeFile(f, "x");
-    expect(await isSymlink(f)).toBe(false);
-  });
-
-  it("is false for a missing path", async () => {
-    expect(await isSymlink(path.join(dir, "nope"))).toBe(false);
-  });
-});
-
 describe("resolveInside", () => {
-  let root: string;
-  let outside: string;
-  beforeEach(async () => {
-    root = await fsp.mkdtemp(path.join(os.tmpdir(), "pai-root-"));
-    outside = await fsp.mkdtemp(path.join(os.tmpdir(), "pai-out-"));
-  });
-  afterEach(async () => {
-    await fsp.rm(root, { recursive: true, force: true });
-    await fsp.rm(outside, { recursive: true, force: true });
+  const root = path.resolve("workspace");
+
+  it("resolves a new nested path under an existing workspace", async () => {
+    filesystem.lstat.mockImplementation(async (file: string) => {
+      if (file !== root) throw Object.assign(new Error("Missing file"), { code: "ENOENT" });
+    });
+    filesystem.realpath.mockImplementation(async (file: string) => file);
+    await expect(resolveInside(root, "a/b/c.txt")).resolves.toBe(path.join(root, "a", "b", "c.txt"));
   });
 
-  it("resolves a valid nested path inside root", async () => {
-    const r = await resolveInside(root, "a/b/c.txt");
-    expect(path.relative(root, r)).toBe(path.join("a", "b", "c.txt"));
-  });
-
-  it("rejects a path whose parent directory is a symlink pointing outside root", async () => {
+  it("rejects a symlinked parent even when its destination does not exist yet", async () => {
     const link = path.join(root, "link");
-    const type = process.platform === "win32" ? "junction" : "dir";
-    await fsp.symlink(outside, link, type);
-    await expect(resolveInside(root, "link/file.txt")).rejects.toThrow(
-      PathError
-    );
+    filesystem.lstat.mockImplementation(async (file: string) => {
+      if (file !== link) throw Object.assign(new Error("Missing file"), { code: "ENOENT" });
+    });
+    filesystem.realpath.mockImplementation(async (file: string) => file === link ? path.resolve("outside") : file);
+    await expect(resolveInside(root, "link/new.txt")).rejects.toThrow(/outside the root/);
+  });
+
+  it("rejects a symlink at the target even when it points inside the workspace", async () => {
+    filesystem.lstat.mockResolvedValue({ isSymbolicLink: () => true });
+    filesystem.realpath.mockImplementation(async (file: string) => file);
+    await expect(resolveInside(root, "linked.txt")).rejects.toThrow(/target is a symbolic link/);
   });
 });

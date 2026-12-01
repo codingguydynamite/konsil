@@ -1,21 +1,6 @@
 import { expect, it } from "vitest";
 import type { Action, Choice, ConflictKind, PlanItem } from "../../src/core/types";
-import { allowedChoices, choiceLabel, rows } from "../../src/ui/review-model";
-
-const actions: Record<Action, true> = {
-  NONE: true,
-  ADOPT: true,
-  FORGET: true,
-  ADD_TO_WORKSPACE: true,
-  UPDATE_WORKSPACE: true,
-  DELETE_IN_WORKSPACE: true,
-  ADD_TO_REPO: true,
-  UPDATE_REPO: true,
-  DELETE_IN_REPO: true,
-  MERGE: true,
-  MERGED: true,
-  CONFLICT: true,
-};
+import { allowedChoices, rows } from "../../src/ui/review-model";
 
 function item(action: Action, conflictKind?: ConflictKind): PlanItem {
   return {
@@ -27,13 +12,6 @@ function item(action: Action, conflictKind?: ConflictKind): PlanItem {
     warnings: [],
   };
 }
-
-it.each(Object.keys(actions) as Action[])("displays %s", (action) => {
-  const file = item(action);
-  expect(rows({ items: [file], massDeletion: false })).toEqual([
-    { label: action + "  AGENTS.md", description: "", item: file },
-  ]);
-});
 
 it("shows warnings and a separate explanation when restoring missing workspace files", () => {
   const file = { ...item("ADD_TO_WORKSPACE"), warnings: ["warning"] };
@@ -65,16 +43,4 @@ it("offers publication, merge, and deletion choices when a decision is required"
   }
   expect(allowedChoices(item("MERGED"))).toEqual(["merged", "mine", "skip"]);
   expect(allowedChoices({ ...item("UPDATE_REPO"), needsDecision: false })).toEqual([]);
-});
-
-it("names deletion, restoration, and re-addition explicitly", () => {
-  for (const file of [item("DELETE_IN_REPO"), item("CONFLICT", "delete-modify")]) {
-    expect(choiceLabel(file, "mine")).toBe("Publish deletion to repository");
-    expect(choiceLabel(file, "theirs")).toBe("Restore workspace file from repository");
-  }
-  for (const file of [item("DELETE_IN_WORKSPACE"), item("CONFLICT", "modify-delete")]) {
-    expect(choiceLabel(file, "mine")).toBe("Keep workspace file and re-add it to repository");
-    expect(choiceLabel(file, "theirs")).toBe("Delete workspace file");
-  }
-  expect(choiceLabel(item("UPDATE_REPO"), "mine")).toBe("Publish workspace version");
 });

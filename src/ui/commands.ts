@@ -1,6 +1,4 @@
 import {syncCommand} from "./sync-command";
-import {analyzeConsistencyCommand} from "./consistency-command";
-import {setApiKey} from "./ai-services";
 import {connectRepository,rememberDisconnectedSource} from "./connect-repository";
 import * as v from "vscode";
 import * as fs from "node:fs/promises";
@@ -16,7 +14,7 @@ const config=()=>v.workspace.getConfiguration("privateAiConfig");
 
 export const handledCommands = [
   "connectRepository", "disconnectRepository", "createProfile", "linkProject", "unlinkProject",
-  "sync", "pull", "showStatus", "analyzeConsistency", "setApiKey", "openRepository",
+  "sync", "pull", "showStatus", "openRepository", "configureManagedFiles",
 ] as const;
 
 export async function showBlocked(s:Services,reason:BlockReason){
@@ -59,8 +57,7 @@ export async function command(name:typeof handledCommands[number],s:Services){
  const {settings,repo,state,storage}=s;
  switch(name){
  case "sync":case "pull":case "showStatus":return syncCommand(name,s);
- case "setApiKey":return setApiKey(s.ctx);
- case "analyzeConsistency":return analyzeConsistencyCommand(s);
+ case "configureManagedFiles":return v.commands.executeCommand("workbench.action.openSettings", "@id:privateAiConfig.managedPatterns");
  case "openRepository": return openRepo(s);
  case "connectRepository":return connectRepository(s);
  case "disconnectRepository":{

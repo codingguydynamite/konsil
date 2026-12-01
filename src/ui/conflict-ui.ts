@@ -1,12 +1,7 @@
 import * as vscode from "vscode";
-import { collectProjectContext } from "../ai/context";
-import { resolveWithAi } from "../ai/resolve-conflict";
 import { isBinary, normalizeEol } from "../core/hash";
 import { PendingResolutionError, readResolved, writePending } from "../core/pending";
 import type { ConflictData } from "../core/types";
-import { getAiProvider } from "./ai-services";
-import type { Services } from "./services";
-import { document, showDiff } from "./virtual-docs";
 
 function markerSection(bytes?: Uint8Array): string {
   if (!bytes) return "";
@@ -45,43 +40,5 @@ export async function editConflict(dir: string, dest: string, markerText: string
       if (!(error instanceof PendingResolutionError)) throw error;
       if (await vscode.window.showWarningMessage(error.message, "Keep editing") !== "Keep editing") return;
     }
-  }
-}
-
-export async function askAiForConflict(
-  services: Services,
-  workspaceRoot: string,
-  conflict: ConflictData,
-  getDraftDir: () => Promise<string>,
-): Promise<Uint8Array | undefined> {
-  if (!conflict.segments) return;
-  try {
-    const provider = await getAiProvider(services);
-    if (!provider) return;
-    const context = await collectProjectContext(workspaceRoot, services.settings.ai);
-    const proposal = await resolveWithAi(provider, conflict.dest, conflict.segments, context);
-    if (!proposal.ok) {
-      void vscode.window.showWarningMessage(proposal.reason);
-      return;
-    }
-
-    const local = Buffer.from(conflict.local ?? []).toString("utf8");
-    await showDiff(conflict.dest, local, proposal.text, "Local ↔ Proposed — " + conflict.dest);
-    const notes = proposal.notes.map(({ index, explanation, needsHuman }) =>
-      "## Hunk " + (index + 1) + (needsHuman ? " (review needed)" : "") + "\n\n" + explanation);
-    const noteDoc = await vscode.workspace.openTextDocument(
-      document("AI proposal.md", ["# AI conflict proposal", ...notes].join("\n\n")),
-    );
-    await vscode.window.showTextDocument(noteDoc, {
-      viewColumn: vscode.ViewColumn.Beside, preserveFocus: true, preview: true,
-    });
-    const action = await vscode.window.showInformationMessage(
-      "Review the AI proposal for " + conflict.dest + ".",
-      "Accept", "Edit", "Reject",
-    );
-    if (action === "Accept") return Buffer.from(proposal.text);
-    if (action === "Edit") return await editConflict(await getDraftDir(), conflict.dest, proposal.text);
-  } catch {
-    void vscode.window.showWarningMessage("Could not prepare the AI proposal. You can choose another resolution.");
   }
 }

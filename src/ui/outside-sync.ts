@@ -17,10 +17,10 @@ async function explainTracking(root: string, dest: string): Promise<boolean> {
   const path = await clientGitPath(root, dest);
   if (!path) return false;
   const copy = "Copy untrack command";
-  const history = "Remove from past commits";
+  const history = "Open history-rewrite guide";
   const choice = await vscode.window.showWarningMessage("Project Git tracks " + path + ".", {
     modal: true,
-    detail: "Run the command from the Git repository root. It keeps your local copy and stages a removal. Review the staged change before committing. Collaborators receive the removal when they pull that commit.",
+    detail: "Copy untrack command: run it from the Git repository root to keep your local copy and stage the removal. Review the staged change before committing.\n\nThe guide opens GitHub Docs for a manual history rewrite to remove old copies.",
   }, copy, history);
   if (choice === history) {
     await vscode.env.openExternal(vscode.Uri.parse(historyUrl));

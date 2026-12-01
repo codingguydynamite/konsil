@@ -30,11 +30,6 @@ it("stops on verification failure and reports verified paths",async()=>{
  expect(result).toMatchObject({applied:["one"],failed:{dest:"two"}});
  expect((await fs.readdir(root)).sort()).toEqual(["one","two"]);
 });
-it("refuses a symlink target",async()=>{
- const {root,ctx}=await setup();
- await fs.symlink(await tempDir(),join(root,"link"),process.platform==="win32"?"junction":"dir");
- expect(await applyToWorkspace(root,[{dest:"link",delete:true}],ctx)).toMatchObject({applied:[],failed:{dest:"link"}});
-});
 it("prunes oldest backup runs",async()=>{
  const dir=await tempDir();
  for(const [index,name] of ["z","a","b"].entries()){

@@ -3,7 +3,6 @@ import {join} from "node:path";
 import {randomUUID} from "node:crypto";
 import {folder,targetFolder,workspaceFileIsDirty,type Services} from "./services";
 import {ReviewUi} from "./review-ui";
-import {runConsistencyAnalysis} from "./consistency-command";
 import {listTracked,workspacePrefix,computeEntries,applyIgnore} from "../core/ignore";
 import {Blocked,withLock} from "../core/profile-ops";
 import {snapshot} from "../core/sync-snapshot";
@@ -19,7 +18,7 @@ export async function preview(s:Services,root:string,p:Project){
  return {plan,conflicts,skipReasons,tracked,skipped,baseline};
 }
 
-async function updateIgnore(s:Services,root:string,project:Project,progress:SyncProgress){
+export async function updateIgnore(s:Services,root:string,project:Project,progress:SyncProgress){
  const target=s.settings.ignoreTarget;
  if(target==="none")return;
  await withLock(s.storage,async()=>{
@@ -84,11 +83,4 @@ export async function syncCommand(name:"showStatus"|"pull"|"sync",s:Services,wor
  const message=descriptions[result.status]+(result.skipped.length?" · "+result.skipped.length+" skipped":"");
  if(result.status==="pulled-not-pushed")void v.window.showWarningMessage(message+" · "+result.detail);
  else void v.window.showInformationMessage(message);
- if(name==="sync" && (result.status==="synced" || result.status==="pulled") && ui.acceptedAi && s.settings.ai.analyzeAfterSync){
-   try{
-     await runConsistencyAnalysis(s,root,project.profileId);
-   }catch{
-     void v.window.showWarningMessage("Sync finished. Consistency analysis could not complete.");
-   }
- }
 }

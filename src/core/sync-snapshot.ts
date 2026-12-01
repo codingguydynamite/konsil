@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { isPreviousProfileVersion } from "../git/profile-history";
 import { effectiveFiles } from "./profiles";
 import { validateDestPath, resolveInside } from "./paths";
 import { scanWorkspace, isExcludedName, matchesPattern, type WorkspaceSkipReason } from "./scanner";
@@ -77,6 +78,14 @@ export async function snapshot(root:string,repo:string,baseline:Baseline,profile
     }
     if(item.action==="CONFLICT"){
       if(item.conflictKind==="add-add" && local && right && !isBinary(local) && !isBinary(right)){
+        const repoPath = `profiles/${item.origin}/files/${dest}`;
+        if (await isPreviousProfileVersion(repo, repoPath, local, right)) {
+          item.action = "UPDATE_WORKSPACE";
+          item.base = item.local;
+          item.needsDecision = false;
+          delete item.conflictKind;
+          continue;
+        }
         const result=await mergeText(asText(local),"",asText(right));
         if(!result.clean){conflict.segments=result.segments;conflict.markerText=result.markerText;}
       }

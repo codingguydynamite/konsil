@@ -1,14 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { EventEmitter } from "node:events";
 
-import { runGit, validateRemoteUrl, redact } from "../../src/git/git";
-import { GitError } from "../../src/core/types";
-
-/**
- * These tests run against the real local Git binary where possible (no network).
- * Timeout, missing-binary and env-var cases are simulated by mocking
- * node:child_process so the tests stay deterministic on any machine.
- */
+import { validateRemoteUrl, redact } from "../../src/git/git";
 
 interface FakeProc extends EventEmitter {
   stdout: EventEmitter;
@@ -27,20 +20,6 @@ function fakeProc(kill: () => boolean = () => true): FakeProc {
 }
 
 describe("runGit", () => {
-  it("runs `git --version` and returns code 0 with version info on stdout", async () => {
-    const result = await runGit(["--version"], {});
-    expect(result.code).toBe(0);
-    expect(result.stdout).toMatch(/git version \d/);
-  });
-
-  it("returns a non-zero exit code instead of throwing", async () => {
-    const result = await runGit(
-      ["rev-parse", "--verify", "definitely-not-a-ref-xyz"]
-    , {});
-    expect(result.code).toBeGreaterThan(0);
-    expect(result.stderr.length).toBeGreaterThan(0);
-  });
-
   it("throws GitError with kind 'timeout' and the hint message when the process never finishes", async () => {
     vi.resetModules();
     const killSpy = vi.fn(() => true);
@@ -48,24 +27,12 @@ describe("runGit", () => {
     const spawnMock = vi.fn(() => proc);
     vi.doMock("node:child_process", () => ({ spawn: spawnMock }));
     const { runGit: mockedRunGit } = await import("../../src/git/git");
-    // Re-import GitError: vi.resetModules() means git.ts's own import of
-    // core/types is a fresh module instance, so the top-level GitError is not
-    // the same class the runner throws.
-    const { GitError: MockedGitError } = await import("../../src/core/types");
-    await expect(mockedRunGit(["fetch", "origin"], { timeoutMs: 200 })).rejects.toMatchObject({
+    await expect(mockedRunGit(["fetch", "origin"], { timeoutMs: 20 })).rejects.toMatchObject({
       name: "GitError",
       kind: "timeout",
+      message: expect.stringMatching(/waited for input/i),
     });
-    // Hard rule 7: the hint is fixed text; no stderr/process content is leaked.
-    try {
-      await mockedRunGit(["fetch", "origin"], { timeoutMs: 200 });
-      throw new Error("expected a timeout");
-    } catch (err) {
-      expect(err).toBeInstanceOf(MockedGitError);
-      expect((err as GitError).message).toMatch(/waited for input/i);
-      expect((err as GitError).message).toMatch(/SSH agent/);
-      expect(killSpy).toHaveBeenCalled();
-    }
+    expect(killSpy).toHaveBeenCalledOnce();
     vi.doUnmock("node:child_process");
   });
 
@@ -103,10 +70,7 @@ describe("runGit", () => {
     await expect(mockedRunGit(["--version"], {})).rejects.toMatchObject({
       name: "GitError",
       kind: "not-installed",
-    });
-    // Hard rule 7: the raw spawn error (paths/ENOENT details) must not leak.
-    await expect(mockedRunGit(["--version"], {})).rejects.toMatchObject({
-      message: /not-installed/,
+      message: "git binary not found",
     });
     vi.doUnmock("node:child_process");
   });

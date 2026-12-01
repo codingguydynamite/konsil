@@ -15,9 +15,9 @@ module.exports = tseslint.config(
     }
   },
   {
-    // core, git and ai must never import the vscode module; only ui and the
+    // core and git must never import the vscode module; only ui and the
     // extension entry point may. Enforced via no-restricted-imports.
-    files: ["src/core/**/*.ts", "src/git/**/*.ts", "src/ai/**/*.ts"],
+    files: ["src/core/**/*.ts", "src/git/**/*.ts"],
     rules: {
       "no-restricted-imports": [
         "error",

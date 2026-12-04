@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { clientFileIgnored } from "../git/client-file";
 import { clientGitReady } from "../git/client-state";
 import { gitSyncTrigger, type GitHead } from "./git-sync-trigger";
-import { services } from "./services";
+import { services, workspaceFileIsDirty } from "./services";
 
 interface GitRepository {
   rootUri: vscode.Uri;
@@ -44,11 +44,6 @@ function gitBusy(repo: GitRepository): boolean {
   return Boolean(repo.state.rebaseCommit) || repo.state.mergeChanges.length > 0;
 }
 
-function dirtyDocuments(folder: vscode.WorkspaceFolder): boolean {
-  return vscode.workspace.textDocuments.some((document) =>
-    document.isDirty && vscode.workspace.getWorkspaceFolder(document.uri)?.uri.toString() === folder.uri.toString());
-}
-
 export function installGitSync(
   context: vscode.ExtensionContext,
   refresh: () => Promise<void>,
@@ -84,30 +79,36 @@ export function installGitSync(
           if (choice === "Sync") return vscode.commands.executeCommand("privateAiConfig.sync", project.workspaceUri);
         });
       };
-      let changes = false;
+      const root = folder.uri.fsPath;
+      let changedPaths: string[] = [];
+      const isCurrent = () => sameCheckout() && !changedPaths.some((dest) => workspaceFileIsDirty(root, dest));
       const result = await s.engine(folder.uri.fsPath, { review: async () => undefined }).checkAfterGitChange(project, {
-        onPlan: (plan) => { changes = plan.items.some((item) => item.action !== "NONE"); },
-        isCurrent: () => sameCheckout() && !dirtyDocuments(folder),
-        canApply: async (plan) => {
-          if (!sameCheckout() || dirtyDocuments(folder)) return false;
-          for (const item of plan.items) {
-            if (item.action !== "NONE" && !await clientFileIgnored(folder.uri.fsPath, item.dest)) return false;
+        onPlan: (plan) => { changedPaths = plan.items.filter((item) => item.action !== "NONE").map((item) => item.dest); },
+        isCurrent,
+        canApply: async () => {
+          if (!isCurrent()) return false;
+          for (const dest of changedPaths) {
+            if (!await clientFileIgnored(root, dest)) return false;
           }
           const current = services(context).settings;
           if (!current.afterGitChange || current.remote !== s.settings.remote ||
             current.branch !== s.settings.branch || JSON.stringify(current.patterns) !== JSON.stringify(s.settings.patterns) ||
             JSON.stringify(current.excludes) !== JSON.stringify(s.settings.excludes)) return false;
-          return await clientGitReady(repo.rootUri.fsPath, branch, commit) && !dirtyDocuments(folder) && sameCheckout();
+          return await clientGitReady(repo.rootUri.fsPath, branch, commit) && isCurrent();
         },
       }).catch(() => {
-        if (changes && sameCheckout()) offerSync("Private AI could not finish the automatic pull for " + folder.name + ".");
+        if (changedPaths.length && sameCheckout()) offerSync("Private AI could not finish Auto Sync for " + folder.name + ".");
       });
       if (!sameCheckout()) continue;
       void refresh();
-      if (result?.status === "pulled") {
+      if (result?.status === "synced") {
+        void vscode.window.showInformationMessage("Private AI synced changes for " + folder.name + ".");
+      } else if (result?.status === "pulled") {
         void vscode.window.showInformationMessage("Private AI pulled clean updates for " + folder.name + ".");
-      } else if (changes && result?.status === "cancelled") {
-        offerSync("Private AI has changes for " + folder.name + ".");
+      } else if (changedPaths.length && result?.status === "cancelled") {
+        offerSync("Private AI has changes that need manual sync for " + folder.name + ".");
+      } else if (result?.status === "pulled-not-pushed") {
+        offerSync("Private AI could not publish changes for " + folder.name + ".");
       } else if (result?.status === "blocked" && (result.reason === "offline" || result.reason === "auth")) {
         offerSync("Private AI could not check the private profile for " + folder.name + ".");
       }
@@ -197,7 +198,7 @@ export function installGitSync(
     attachRepos(git.enabled);
   }
 
-  const reload = () => { void configure().catch(() => {}); };
+  const reload = () => { void configure().catch(() => { }); };
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
     if (event.affectsConfiguration("privateAiConfig.sync.afterGitChange")) reload();
   }), { dispose: () => { ++generation; clear(); } });

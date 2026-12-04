@@ -11,7 +11,7 @@ import { contentHash, isBinary, normalizeEol } from "./hash";
 import { readIfExists } from "./fsx";
 import { resolveInside } from "./paths";
 import { pruneBackups } from "./backup";
-import type { Baseline, Decision, Project, SyncPlan, SyncResult, SyncUi } from "./types";
+import type { Action, Baseline, Decision, Project, SyncPlan, SyncResult, SyncUi } from "./types";
 
 type PullSnapshot = Awaited<ReturnType<typeof snapshot>> & { root: string; baseline: Baseline };
 
@@ -23,14 +23,18 @@ interface GitChangeCheck {
 
 type BlockedSync = Extract<SyncResult, { status: "blocked" }>;
 
-function isCleanPull(plan: SyncPlan): boolean {
+const automaticActions = new Set<Action>([
+  "NONE", "ADOPT", "ADD_TO_WORKSPACE", "UPDATE_WORKSPACE", "ADD_TO_REPO", "UPDATE_REPO",
+]);
+
+function isCleanSync(plan: SyncPlan): boolean {
   return (
     !plan.massDeletion &&
     plan.items.every(
       (item) =>
         !item.needsDecision &&
         !item.warnings.length &&
-        (item.action === "NONE" || item.action === "ADD_TO_WORKSPACE" || item.action === "UPDATE_WORKSPACE"),
+        automaticActions.has(item.action),
     )
   );
 }
@@ -70,7 +74,7 @@ export class SyncEngine {
   }
 
   checkAfterGitChange(project: Project, options: GitChangeCheck): Promise<SyncResult> {
-    return this.run(project, "pull", options);
+    return this.run(project, "sync", options);
   }
 
   private async withReadyRepo<T>(project: Project, work: () => Promise<T>): Promise<T | BlockedSync> {
@@ -112,6 +116,7 @@ export class SyncEngine {
           skipped,
           this.isTracked,
           this.settings.workspaceRoot,
+          check?.isCurrent,
         );
         if (outcome === "empty")
           return workspaceChanged && result.status === "up-to-date"
@@ -159,7 +164,7 @@ export class SyncEngine {
     const changed = plan.items.some((i) => i.action !== "NONE");
     if (check) {
       check.onPlan(plan);
-      if (!changed || !baseline.baseCommit || !isCleanPull(plan))
+      if (!changed || !baseline.baseCommit || !isCleanSync(plan) || !(await check.canApply(plan)))
         return { status: "cancelled", skipped: [...skipped] };
     } else {
       for (const { dest } of plan.items) this.assertSaved(dest);
@@ -170,7 +175,6 @@ export class SyncEngine {
     if (!decisions) return { status: "cancelled", skipped: [...skipped] };
     const ops = await this.prepareWorkspaceOps(currentSnapshot, decisions, skipped, publishChoices, !check);
     const projectBackupDir = join(this.settings.storage, "backups", project.id);
-    if (check && !(await check.canApply(plan))) return { status: "cancelled", skipped: [...skipped] };
     const expected = new Map(plan.items.map((item) => [item.dest, item.local]));
     const result = await applyToWorkspace(root, ops, {
       projectBackupDir,

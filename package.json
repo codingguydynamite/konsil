@@ -2,7 +2,7 @@
   "name": "private-ai",
   "displayName": "Private AI",
   "description": "Syncs coding-agent skills, instructions, and settings through a private Git repository.",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "publisher": "codingguydynamite",
   "license": "MIT",
   "repository": {
@@ -338,7 +338,7 @@
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "description": "Enable Auto Sync when a project commit or pull changes HEAD or a push updates the current branch's upstream. Apply clean incoming updates to already ignored paths and offer Sync for changes that need attention."
+          "description": "Enable Auto Sync when the current project branch changes commit or a push updates its upstream. Pull incoming changes and publish saved local changes to the private profile for already ignored paths. Use Sync to review changes that need attention."
         },
         "privateAiConfig.sync.maxRetries": {
           "type": "number",

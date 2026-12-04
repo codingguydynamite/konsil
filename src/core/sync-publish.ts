@@ -9,7 +9,8 @@ import type { Tracked } from "./sync-snapshot";
 
 export interface PublishChoice { hash?:string }
 export async function publish(repo:PrivateRepo,state:StateStore,project:Project,tip:string,
-  choices:Map<string,PublishChoice>,skipped:Set<string>,isTracked:Tracked,workspaceRoot?:string):Promise<SyncResult|"retry"|"empty"> {
+  choices:Map<string,PublishChoice>,skipped:Set<string>,isTracked:Tracked,workspaceRoot?:string,
+  isCurrent?: () => boolean):Promise<SyncResult|"retry"|"empty"> {
   const baseline=await state.readBaseline(project.id), root=workspaceRoot??fileURLToPath(project.workspaceUri);
   const writes=[];
   for(const [dest,choice] of choices){
@@ -23,6 +24,7 @@ export async function publish(repo:PrivateRepo,state:StateStore,project:Project,
     writes.push({dest,repoPath,target,bytes:bytes && (isBinary(bytes)?bytes:normalizeEol(bytes))});
   }
   if(!writes.length)return "empty";
+  if(isCurrent?.()===false)return {status:"cancelled",skipped:[...skipped]};
   for(const w of writes){
     if(w.bytes===undefined)await removeIfExists(w.target);
     else await atomicWrite(w.target,w.bytes);
@@ -31,6 +33,9 @@ export async function publish(repo:PrivateRepo,state:StateStore,project:Project,
   }
   const commit=await repo.commitPaths(writes.map(w=>w.repoPath),"pacm: sync "+project.profileId+" ("+writes.length+" files)");
   if(!commit)return "empty";
+  if(isCurrent?.()===false){
+    return await repo.undoRunCommit(tip,commit) ?? {status:"cancelled",skipped:[...skipped]};
+  }
   let result;
   try { result=await repo.push(); } catch { result="error"; }
   if(result!=="ok"){

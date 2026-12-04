@@ -47,13 +47,13 @@ Older Git commits retain their copies. If you need to remove those too, **Open h
 | **Sync** | Fetches incoming changes, merges compatible edits, and pushes eligible saved changes to the private branch. |
 | **Pull** | Reviews and applies incoming changes to the workspace. |
 | **Show Status** | Previews pending changes using the local private clone. |
-| **Auto Sync** | Checks the private profile when VS Code detects a commit change on the current project branch or an upstream change consistent with a push. |
+| **Auto Sync** | Pulls and publishes eligible changes when VS Code detects a commit change on the current project branch or an upstream change consistent with a push. |
 
 When edits overlap, open **Sync** to compare your changes with your colleague’s. Choose a version or edit the merged draft. Private AI backs up existing workspace files before overwriting or deleting them, subject to the configured backup retention.
 
 If sync stops because the extension's private Git clone has uncommitted changes, choose **Open repository** to inspect them. Choose **Back up and discard** to save those edits and restore the clone to its last commit. The backup is under `backups/_clone/` in the extension's storage directory. It includes working copies of changed files and a separate Git patch for staged changes.
 
-**Auto Sync** is on by default. After the first successful sync, it can apply a plan containing only clean incoming additions and updates to paths Git already ignores. Conflicts, deletions, and local changes can require a manual **Sync**. Auto Sync only pulls. Run **Sync** when you’re ready to publish.
+**Auto Sync** is on by default. After the first successful sync, it can pull incoming additions and updates and publish saved local additions and updates in the same run. Changed paths must already be ignored by the project repository. Use **Sync** to review conflicts, merges, deletions, or warnings, and save any open edits to affected files before syncing.
 
 Your private branch has its own Git history. If a change to `AGENTS.md` depends on a feature branch in the project repository, time your private **Sync** for when teammates are ready to use those instructions.
 

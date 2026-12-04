@@ -7,3 +7,4 @@ out/
 .vscode-test/
 AGENTS.md
 .claude/
+.env

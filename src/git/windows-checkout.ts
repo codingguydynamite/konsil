@@ -62,8 +62,9 @@ export async function windowsCheckoutArgs(cwd: string, commits: string[]): Promi
   return checkoutConfig;
 }
 
-export async function cloneWorkingTree(url: string, cwd: string, timeoutMs: number, branch: string, existingBranch = false): Promise<void> {
-  const args = ["clone", "--config", "core.autocrlf=false", "--config", "core.longpaths=true", "--no-checkout",
+/** Returns false when the selected branch is unborn in an empty remote. */
+export async function cloneWorkingTree(url: string, cwd: string, timeoutMs: number, branch: string, existingBranch = false): Promise<boolean> {
+  const args = ["clone", "--origin", "origin", "--config", "core.autocrlf=false", "--config", "core.longpaths=true", "--no-checkout",
     ...(existingBranch ? ["--single-branch", "--branch", branch] : []), "--", url, cwd];
   if ((await runGit(args, { timeoutMs })).code !== 0) fail("git clone failed");
 
@@ -79,7 +80,7 @@ export async function cloneWorkingTree(url: string, cwd: string, timeoutMs: numb
   }
 
   if ((await runGit(["symbolic-ref", "HEAD", ref], { cwd })).code !== 0) fail("Could not select the configuration branch");
-  if (head.code !== 0) return; // The selected branch is unborn in an empty remote.
+  if (head.code !== 0) return false;
 
   const commit = head.stdout.trim();
   const options = await windowsCheckoutArgs(cwd, [commit]);
@@ -89,4 +90,5 @@ export async function cloneWorkingTree(url: string, cwd: string, timeoutMs: numb
       (await runGit(["branch", `--set-upstream-to=${remoteRef}`], { cwd })).code !== 0) {
     fail("Could not set tracking for the configuration branch");
   }
+  return true;
 }

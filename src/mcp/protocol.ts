@@ -1,5 +1,6 @@
+import { version as extensionVersion } from "../../package.json";
 import { z } from "zod";
-import { AgentDecisionError } from "../ui/agent-sync-plan";
+import { AgentDecisionError } from "../agent/sync-plan";
 import { PendingResolutionError } from "../core/pending";
 import { readInput, applyInput } from "../agent/tools";
 
@@ -46,7 +47,7 @@ export async function dispatch(raw: unknown, invoke: Invoke) {
     return reply({
       protocolVersion: version,
       capabilities: { tools: {} },
-      serverInfo: { name: "private-ai", version: "0.5.2" },
+      serverInfo: { name: "private-ai", version: extensionVersion },
     });
   }
   if (method === "ping") return reply({});

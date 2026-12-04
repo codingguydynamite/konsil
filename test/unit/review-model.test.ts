@@ -1,6 +1,7 @@
+import { allowedChoices } from "../../src/core/review-choices";
 import { expect, it } from "vitest";
 import type { Action, Choice, ConflictKind, PlanItem } from "../../src/core/types";
-import { allowedChoices, rows } from "../../src/ui/review-model";
+import { rows } from "../../src/ui/review-model";
 
 function item(action: Action, conflictKind?: ConflictKind): PlanItem {
   return {

@@ -14,7 +14,6 @@ type Command =
   | "showStatus"
   | "reviewConflict"
   | "bringBackIntoSync"
-  | "analyzeConsistency"
   | "openRepository"
   | "refresh";
 
@@ -89,56 +88,85 @@ function action(label: string, command: Command): TreeNode {
   return { label, command: `privateAiConfig.${command}` };
 }
 
-function actions(connected: boolean, linked: boolean): TreeNode[] {
+function actions(input: PanelInput): TreeNode[] {
   const refresh = action("Refresh", "refresh");
-  if (!connected) return [action("Connect Repository", "connectRepository"), refresh];
+  if (!input.connected) return [refresh];
 
-  const result = [action("Create Profile", "createProfile")];
-  if (linked) {
-    result.push(
-      action("Sync", "sync"),
-      action("Pull", "pull"),
-      action("Show Status", "showStatus"),
-      action("Unlink Project", "unlinkProject"),
-    );
-  } else {
-    result.push(action("Link Project", "linkProject"));
+  const nodes = [action("Create Profile", "createProfile")];
+  if (input.project) {
+    nodes.push({ ...action("Sync", "sync"), arguments: [input.project.workspaceUri] }, action("Pull", "pull"));
+    if (!input.branchMismatch) nodes.push(action("Show Status", "showStatus"));
+    nodes.push(action("Unlink Project", "unlinkProject"));
   }
-  result.push(action("Open Repository", "openRepository"), action("Disconnect Repository", "disconnectRepository"), refresh);
-  return result;
+  nodes.push(
+    action("Open Repository", "openRepository"),
+    action("Disconnect Repository", "disconnectRepository"),
+    refresh,
+  );
+  if (input.project) nodes.push({ ...action("Connect External Agent", "configureMcp"), icon: "plug" });
+  return nodes;
 }
 
-export function buildTreeModel(input: TreeInput): TreeModel {
-  const states = new Map(input.plan?.items.map(({ dest, action }) => [dest, fileStates[action]]));
-  for (const dest of input.skipped ?? []) states.set(dest, "Skipped");
-  for (const dest of input.clientOwned ?? []) states.set(dest, "Client-owned");
-
-  const files = [...states.keys()].sort().map((dest) => ({ label: dest, description: states.get(dest) }));
-  const pending = input.plan?.items.filter(({ dest, action }) =>
-    action !== "NONE" && !input.skipped?.has(dest) && !input.clientOwned?.has(dest),
-  ).length;
-  const host = repositoryHost(input.remote);
-  const connected = input.connected ? "Connected" : "Disconnected";
-  const profile = input.project?.profileId;
-  const fileSummary = input.previewUnavailable ? "Status unavailable" : files.length ? undefined : "No managed files";
-
-  const nodes: TreeNode[] = [
-    { label: "Repository", description: host ? connected + " · " + host : connected },
-    {
-      label: "Project",
-      description: profile ?? "No profile linked",
-      children: profile ? [{ label: "Last sync", description: input.lastSync ?? "Never" }] : undefined,
-    },
-    { label: "Files", description: fileSummary, children: files },
-    { label: "Actions", children: actions(input.connected, Boolean(profile)) },
-  ];
-
-  let statusText: string | undefined;
-  if (input.connected && profile) {
-    const pendingText = pending === undefined ? "status unavailable" : `${pending} pending ${pending === 1 ? "change" : "changes"}`;
-    statusText = profile + " · " + pendingText;
+function fileActions(input: TreeInput) {
+  const states = new Map<string, Action | undefined>(input.plan?.items.map((item) => [item.dest, item.action]));
+  for (const dest of [...(input.skipped ?? []), ...(input.clientOwned ?? [])]) {
+    if (!states.has(dest)) states.set(dest, undefined);
   }
-  return { nodes, statusText };
+  return [...states.keys()].sort().map((dest) => ({ dest, action: states.get(dest) }));
+}
+
+function repositoryNode(input: PanelInput): TreeNode {
+  const name = input.connected ? repositoryLabel(input.remote) : repositoryHost(input.remote);
+  const state = input.connected ? "Connected" : "Disconnected";
+  const repository: TreeNode = {
+    label: "Repository",
+    icon: "repo",
+    description: name ? state + " · " + name : state,
+  };
+  if (input.connected) {
+    repository.expanded = true;
+    repository.children = [{ label: "Branch", description: input.branch, icon: "git-branch" }];
+    if (input.branchMismatch) {
+      repository.description = "Clone is on a different branch";
+      repository.tooltip = "The clone must be on the configured branch to preview or sync files.";
+    }
+  } else {
+    repository.label = "Connect Repository";
+    repository.command = "privateAiConfig.connectRepository";
+    repository.tooltip =
+      "Choose a private Git repository and the branch that will store your configuration files.";
+  }
+  return repository;
+}
+
+function projectNode(input: PanelInput): TreeNode {
+  const profile = input.project?.profileId;
+  const project: TreeNode = {
+    label: "Project",
+    description: profile ?? "No profile linked",
+    icon: "folder",
+    expanded: true,
+    children: profile ? [{ label: "Last sync", description: input.lastSync ?? "Never" }] : undefined,
+  };
+  if (input.connected && !input.project) {
+    project.label = "Link Project";
+    project.command = "privateAiConfig.linkProject";
+    project.tooltip = "Choose the configuration profile for this workspace folder.";
+  }
+  return project;
+}
+
+function statusText(input: TreeInput) {
+  const profile = input.project?.profileId;
+  if (!input.connected || !profile) return;
+  const pending = input.plan?.items.filter(
+    ({ dest, action }) => action !== "NONE" && !input.skipped?.has(dest) && !input.clientOwned?.has(dest),
+  ).length;
+  return (
+    profile +
+    " · " +
+    (pending === undefined ? "status unavailable" : `${pending} pending ${pending === 1 ? "change" : "changes"}`)
+  );
 }
 
 interface PanelInput extends TreeInput {
@@ -149,47 +177,21 @@ interface PanelInput extends TreeInput {
 
 const skipLabels: Record<SnapshotSkipReason, string> = {
   "client-owned": "Tracked by project Git",
-  "excluded": "Excluded by pattern",
+  excluded: "Excluded by pattern",
   "reserved-name": "Reserved file name",
-  "symlink": "Symbolic link",
+  symlink: "Symbolic link",
   "depth-limit": "Folder depth limit",
   "file-limit": "Scan file limit",
   "too-large": "File exceeds 1 MB",
   "profile-path": "Unsupported path in profile",
 };
 
-export function buildPanelModel(input: PanelInput): TreeModel {
-  const model = buildTreeModel(input);
-  const [repository, project, files, commands] = model.nodes;
-  repository.icon = "repo";
-  if (input.connected) {
-    const name = repositoryLabel(input.remote);
-    if (name) repository.description = `Connected · ${name}`;
-    repository.expanded = true;
-    repository.children = [{ label: "Branch", description: input.branch, icon: "git-branch" }];
-    if (input.branchMismatch) {
-      repository.description = "Clone is on a different branch";
-      repository.tooltip = "The clone must be on the configured branch to preview or sync files.";
-    }
-  } else {
-    repository.label = "Connect Repository";
-    repository.command = "privateAiConfig.connectRepository";
-    repository.tooltip = "Choose a private Git repository and the branch that will store your configuration files.";
-  }
-
-  project.icon = "folder";
-  project.expanded = true;
-  if (input.connected && !input.project) {
-    project.label = "Link Project";
-    project.command = "privateAiConfig.linkProject";
-    project.tooltip = "Choose the configuration profile for this workspace folder.";
-  }
-
+function filesNode(input: PanelInput): TreeNode {
+  const entries = fileActions(input);
   const managed: TreeNode[] = [];
   const outside: TreeNode[] = [];
-  for (const file of files.children ?? []) {
-    file.icon = "file";
-    const dest = file.label;
+  for (const { dest, action } of entries) {
+    const file: TreeNode = { label: dest, description: action && fileStates[action], icon: "file" };
     if (input.clientOwned?.has(dest) || input.skipped?.has(dest)) {
       const reason = input.skipReasons?.get(dest) ?? (input.clientOwned?.has(dest) ? "client-owned" : undefined);
       file.description = reason ? skipLabels[reason] : "Skipped by sync";
@@ -206,7 +208,7 @@ export function buildPanelModel(input: PanelInput): TreeModel {
       outside.push(file);
     } else {
       file.tooltip = `${dest}\n${file.description}`;
-      if (input.project && file.description === fileStates.CONFLICT) {
+      if (input.project && action === "CONFLICT") {
         file.command = "privateAiConfig.reviewConflict";
         file.arguments = [input.project.workspaceUri, dest];
         file.contextValue = "syncConflict";
@@ -215,19 +217,27 @@ export function buildPanelModel(input: PanelInput): TreeModel {
       managed.push(file);
     }
   }
-  files.expanded = true;
-  files.icon = "files";
-  files.children = [
-    { label: "Managed by Private AI", description: String(managed.length), children: managed, expanded: true },
-    { label: "Outside sync", description: String(outside.length), children: outside, expanded: true },
-  ].filter(({ children }) => children.length);
-  commands.icon = "tools";
-  commands.expanded = true;
-  const sync = commands.children?.find((node) => node.command === "privateAiConfig.sync");
-  if (input.connected && input.project) commands.children?.push({label:"Connect External Agent",command:"privateAiConfig.configureMcp",icon:"plug"});
-  if (sync && input.project) sync.arguments = [input.project.workspaceUri];
-  if (!input.connected) commands.children = commands.children?.filter((node) => node.command !== repository.command);
-  if (project.command) commands.children = commands.children?.filter((node) => node.command !== project.command);
-  if (input.branchMismatch) commands.children = commands.children?.filter((node) => node.command !== "privateAiConfig.showStatus");
-  return { ...model, workspaceUri: input.project?.workspaceUri };
+  return {
+    label: "Files",
+    icon: "files",
+    expanded: true,
+    description: input.previewUnavailable ? "Status unavailable" : entries.length ? undefined : "No managed files",
+    children: [
+      { label: "Managed by Private AI", description: String(managed.length), children: managed, expanded: true },
+      { label: "Outside sync", description: String(outside.length), children: outside, expanded: true },
+    ].filter((group) => group.children.length),
+  };
+}
+
+export function buildPanelModel(input: PanelInput): TreeModel {
+  return {
+    nodes: [
+      repositoryNode(input),
+      projectNode(input),
+      filesNode(input),
+      { label: "Actions", children: actions(input), icon: "tools", expanded: true },
+    ],
+    statusText: statusText(input),
+    workspaceUri: input.project?.workspaceUri,
+  };
 }

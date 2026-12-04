@@ -5,13 +5,12 @@ import { validateDestPath } from "../core/paths";
 import { validateResolution } from "../core/pending";
 import { scanSecrets } from "../core/secrets";
 import type { Choice, ConflictData, Decision, PlanItem, Segment, SyncPlan } from "../core/types";
-import { allowedChoices } from "./review-model";
+import { allowedChoices } from "../core/review-choices";
 
 type Hunk = Extract<Segment, { type: "conflict" }>;
 interface AgentDecision {
   dest: string;
   choice: Choice;
-  target?: Decision["target"];
   resolutions?: string[];
 }
 
@@ -104,11 +103,11 @@ function mergedResolution(conflict: ConflictData, resolutions: string[] | undefi
   return bytes;
 }
 
-export function prepareDecisions(plan: SyncPlan, conflicts: ConflictData[], profile: string, input: AgentDecision[]): Decision[] {
+export function prepareDecisions(plan: SyncPlan, conflicts: ConflictData[], input: AgentDecision[]): Decision[] {
   const required = new Map(plan.items.filter((item) => item.needsDecision).map((item) => [item.dest, item]));
   const byPath = new Map(conflicts.map((conflict) => [conflict.dest, conflict]));
   const decisions = new Map<string, Decision>();
-  for (const { dest, choice, target, resolutions } of input) {
+  for (const { dest, choice, resolutions } of input) {
     validateDestPath(dest);
     if (decisions.has(dest)) throw new AgentDecisionError("Duplicate decision for " + dest + ".");
     const item = required.get(dest);
@@ -116,16 +115,9 @@ export function prepareDecisions(plan: SyncPlan, conflicts: ConflictData[], prof
     if (!item || !agentChoices(item, conflict).includes(choice)) {
       throw new AgentDecisionError("That choice is unavailable for " + dest + ".");
     }
-    const publishing = choice === "mine" || choice === "merged";
-    const inherited = item.origin !== profile && item.remote !== undefined;
-    if (inherited && publishing && (!target || (target === "override" && choice === "mine" && item.local === undefined))) {
-      throw new AgentDecisionError("Choose a valid publication target for " + dest + ".");
-    }
-    if (target && (!publishing || !inherited)) throw new AgentDecisionError("A publication target does not apply to " + dest + ".");
     const customMerge = choice === "merged" && item.action === "CONFLICT";
     if (resolutions && !customMerge) throw new AgentDecisionError("Hunk replacements only apply to a text conflict.");
     const decision: Decision = { dest, choice };
-    if (target) decision.target = target;
     if (customMerge) {
       if (!conflict) throw new AgentDecisionError("Conflict details are unavailable.");
       decision.mergedContent = mergedResolution(conflict, resolutions);

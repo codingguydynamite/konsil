@@ -1,6 +1,4 @@
-// Private repository operations (SPEC §10.2 clone setup, §10.3 preflight,
-// §10.4–§10.5 sync operations, §10.6 empty remote). No `vscode` import —
-// this file must stay portable. The heavier git flows live in
+// Private repository operations. The Git flows live in
 // `private-repo-ops.ts`; this class keeps the state and the public API.
 // Hard rule 9: git is always started with spawn and an argument array.
 // Hard rule 7: no stderr, URLs with credentials, or file content in errors.
@@ -10,11 +8,11 @@ import * as path from "node:path";
 import { BlockReason } from "../core/types";
 import { fail, runGit, validateRemoteUrl } from "./git";
 import { fetchBranch, isBranchName } from "./branches";
+import { backupAndDiscard } from "./clone-backup";
 import { cloneWorkingTree } from "./windows-checkout";
 import {
   applyCloneSetup,
   initializeEmptyRemote,
-  backupAndDiscard,
   fetchAndFastForward,
   commitPaths,
   push,
@@ -24,7 +22,7 @@ import {
   type BlockedResult,
 } from "./private-repo-ops";
 
-/** Clone gets the long timeout (SPEC §10.1). */
+/** Clone gets the long timeout. */
 const CLONE_TIMEOUT_MS = 300_000;
 
 export interface GitIdentity {
@@ -75,12 +73,9 @@ export class PrivateRepo {
 
   /**
    * Connects to `url`: clones when no clone exists (or re-applies setup when
-   * one does), applies the §10.2 clone setup, and initializes an empty
-   * remote per §10.6.
+   * one does) and initializes an empty remote.
    *
-   * `identity` is used only when neither `user.name` nor `user.email`
-   * resolves; the UI layer asks the user once (SPEC §10.2) and passes the
-   * answer here, where it is stored in the clone's local config.
+   * `identity` supplies fields that are missing from the Git configuration.
    */
   async connect(url: string, identity?: GitIdentity, existingBranch = false): Promise<void> {
     validateRemoteUrl(url); // throws GitError(kind:'failed') when invalid
@@ -93,10 +88,17 @@ export class PrivateRepo {
     await fsp.mkdir(parent, { recursive: true });
     const staging = await fsp.mkdtemp(path.join(parent, "repo-connect-"));
     try {
-      const clone = new PrivateRepo(path.join(staging, "repo"), this.branch);
-      await cloneWorkingTree(url, clone.repoDir, CLONE_TIMEOUT_MS, this.branch, existingBranch);
+      let clone = new PrivateRepo(path.join(staging, "repo"), this.branch);
+      const branchExists = await cloneWorkingTree(url, clone.repoDir, CLONE_TIMEOUT_MS, this.branch, existingBranch);
       await applyCloneSetup(clone, identity);
-      await initializeEmptyRemote(clone, url, identity);
+      if (!branchExists && !(await initializeEmptyRemote(clone))) {
+        // Another client may have created the branch while we were pushing.
+        clone = new PrivateRepo(path.join(staging, "retry"), this.branch);
+        if (!(await cloneWorkingTree(url, clone.repoDir, CLONE_TIMEOUT_MS, this.branch))) {
+          fail("Could not push the first commit. Check that you have write access and that the branch allows pushes.");
+        }
+        await applyCloneSetup(clone, identity);
+      }
       await fsp.rename(clone.repoDir, this.dir);
     } finally {
       await fsp.rm(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
@@ -104,7 +106,7 @@ export class PrivateRepo {
   }
 
   /**
-   * Runs the §10.3 preflight checks in the exact order the SPEC defines and
+   * Runs preflight checks in order and
    * returns the first failing reason; `undefined` when everything passes.
    */
   async preflight(expectedUrl: string): Promise<BlockReason | undefined> {
@@ -141,7 +143,7 @@ export class PrivateRepo {
   }
 
   /**
-   * "Back up and discard" (§10.3): copies every dirty file into
+   * "Back up and discard": copies every dirty file into
    * `backupDir` (repo-relative layout), then restores the clone to a clean
    * state without `reset --hard` or `git clean` (hard rules 3 and 4).
    */
@@ -149,23 +151,23 @@ export class PrivateRepo {
     return backupAndDiscard(this, backupDir);
   }
 
-  /** §10.4: fetch + fast-forward; returns the new HEAD or a blocked result. */
+  /** Fetch + fast-forward; returns the new HEAD or a blocked result. */
   fetchAndFastForward(alreadyFetched = false): Promise<string | BlockedResult> {
     return fetchAndFastForward(this, alreadyFetched);
   }
 
-  /** §10.4: add + commit the given repo paths; null when nothing to commit. */
+  /** Add + commit the given repo paths; null when nothing to commit. */
   commitPaths(paths: string[], message: string): Promise<string | null> {
     return commitPaths(this, paths, message);
   }
 
-  /** §10.4: push the branch; `ok`, `rejected` or `error`. */
+  /** Push the branch; `ok`, `rejected` or `error`. */
   push(): Promise<"ok" | "rejected" | "error"> {
     return push(this);
   }
 
   /**
-   * §10.5: undo a run commit via the guarded `git reset --hard`
+   * Undo a run commit via the guarded `git reset --hard`
    * (the only call site, hard rule 4). Blocked when a guard fails.
    */
   undoRunCommit(T: string, runCommit: string): Promise<void | BlockedResult> {

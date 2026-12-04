@@ -1,4 +1,4 @@
-// File lock for the global storage directory (SPEC §4, "Lock").
+// File lock for the global storage directory.
 // No `vscode` import (src/core rule).
 //
 // Layout: <rootDir>/lock/owner.json holding { pid, heartbeat }.
@@ -13,9 +13,9 @@ import { z } from "zod";
 
 import { atomicWrite, readIfExists, removeIfExists } from "./fsx";
 
-/** The holder rewrites its heartbeat every 30 seconds (SPEC §4). */
+/** The holder rewrites its heartbeat every 30 seconds. */
 export const HEARTBEAT_MS = 30_000;
-/** A lock is stale when its heartbeat is older than 2 minutes (SPEC §4). */
+/** A lock is stale when its heartbeat is older than 2 minutes. */
 export const STALE_MS = 2 * 60_000;
 
 /** Handle returned by `acquireLock`; `release` stops the heartbeat and removes the lock. */
@@ -52,7 +52,7 @@ async function renameCorrupt(ownerPath: string): Promise<void> {
     .catch(() => {});
 }
 
-/** Read and validate the owner file; a corrupt file is renamed and treated as missing (SPEC §4). */
+/** Read and validate the owner file; a corrupt file is renamed and treated as missing. */
 async function readOwner(ownerPath: string): Promise<Owner | undefined> {
   const raw = await readIfExists(ownerPath);
   if (raw === undefined) return undefined;
@@ -104,14 +104,14 @@ function makeHandle(ownerPath: string): LockHandle {
 }
 
 /**
- * Acquire the global-storage lock for `rootDir` (SPEC §4).
+ * Acquire the global-storage lock for `rootDir`.
  * Returns a handle, or undefined when another live lock is held.
  */
 export async function acquireLock(rootDir: string): Promise<LockHandle | undefined> {
   const lockDir = path.join(rootDir, "lock");
   const ownerPath = path.join(lockDir, "owner.json");
 
-  // Exclusive directory creation is the atomic claim (SPEC §4).
+  // Exclusive directory creation is the atomic claim.
   try {
     await fsp.mkdir(lockDir);
   } catch (e) {
@@ -125,7 +125,7 @@ export async function acquireLock(rootDir: string): Promise<LockHandle | undefin
       return undefined;
     }
     if (owner !== undefined) {
-      // Stale: remove and take (SPEC §4).
+      // Stale: remove and take.
       await removeIfExists(ownerPath);
     }
     await writeOwn(ownerPath);

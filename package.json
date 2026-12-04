@@ -2,7 +2,7 @@
   "name": "private-ai",
   "displayName": "Private AI",
   "description": "Syncs coding-agent skills, instructions, and settings through a private Git repository.",
-  "version": "0.5.2",
+  "version": "0.6.2",
   "publisher": "codingguydynamite",
   "license": "MIT",
   "repository": {
@@ -45,7 +45,10 @@
         "inputSchema": {
           "type": "object",
           "properties": {
-            "workspace": { "type": "string", "description": "Absolute path of an open workspace folder. Omit for a single-folder workspace. If workspace-required is returned, use one of the returned folders." }
+            "workspace": {
+              "type": "string",
+              "description": "Absolute path of an open workspace folder. Omit for a single-folder workspace. If workspace-required is returned, use one of the returned folders."
+            }
           }
         }
       },
@@ -61,20 +64,41 @@
         "inputSchema": {
           "type": "object",
           "properties": {
-            "workspace": { "type": "string", "description": "Absolute workspace folder path returned by the plan tool. Optional for a single folder." },
-            "planId": { "type": "string", "description": "The current ID returned by privateAiConfig_planSync." },
-            "dest": { "type": "string", "description": "The exact managed, workspace-relative path in the plan." },
-            "hunk": { "type": "integer", "minimum": 1, "description": "One-based hunk number. Start at 1 and read all hunks reported by hunkCount." },
-            "offset": { "type": "integer", "minimum": 0, "description": "Omit for the first page. Use nextOffset from the previous page for the same hunk." }
+            "workspace": {
+              "type": "string",
+              "description": "Absolute workspace folder path returned by the plan tool. Optional for a single folder."
+            },
+            "planId": {
+              "type": "string",
+              "description": "The current ID returned by privateAiConfig_planSync."
+            },
+            "dest": {
+              "type": "string",
+              "description": "The exact managed, workspace-relative path in the plan."
+            },
+            "hunk": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "One-based hunk number. Start at 1 and read all hunks reported by hunkCount."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Omit for the first page. Use nextOffset from the previous page for the same hunk."
+            }
           },
-          "required": ["planId", "dest", "hunk"]
+          "required": [
+            "planId",
+            "dest",
+            "hunk"
+          ]
         }
       },
       {
         "name": "privateAiConfig_applySync",
         "displayName": "Apply Private AI Sync",
         "userDescription": "Apply the proposed resolutions and push managed files to the configured private Git branch.",
-        "modelDescription": "Apply a current Private AI plan after the user asks to sync or publish. Provide one decision for every item with choices. Resolve every conflict for a full sync. If the user specifically asks to sync the remaining files, set allowPartial and mark every unresolved conflict with an explicit skip. VS Code shows a separate Sync remaining changes confirmation for a partial sync. On conflicts-pending, list the paths and ask the user to resolve them or open Sync in the Private AI sidebar. For a merged text CONFLICT, preserve compatible edits and provide one replacement per hunk in order. Git-merged sections are preserved automatically. Ask the user when a conflict has no clear resolution. For a MERGED action select merged without resolutions. For inherited files, mine and merged need an explicit publication target. Prefer override to limit scope. Use origin only when the user approves changes in the shared profile. Report skipped paths, report a workspace pull when status is pulled, and report a push when status is synced. On stale-plan, fetch a new plan and reassess the decisions.",
+        "modelDescription": "Apply a current Private AI plan after the user asks to sync or publish. Provide one decision for every item with choices. Resolve every conflict for a full sync. If the user specifically asks to sync the remaining files, set allowPartial and mark every unresolved conflict with an explicit skip. VS Code shows a separate Sync remaining changes confirmation for a partial sync. On conflicts-pending, list the paths and ask the user to resolve them or open Sync in the Private AI sidebar. For a merged text CONFLICT, preserve compatible edits and provide one replacement per hunk in order. Git-merged sections are preserved automatically. Ask the user when a conflict has no clear resolution. For a MERGED action select merged without resolutions. Report skipped paths, report a workspace pull when status is pulled, and report a push when status is synced. On stale-plan, fetch a new plan and reassess the decisions.",
         "canBeReferencedInPrompt": true,
         "toolReferenceName": "applyPrivateAiSync",
         "icon": "$(sync)",
@@ -82,24 +106,56 @@
         "inputSchema": {
           "type": "object",
           "properties": {
-            "workspace": { "type": "string", "description": "Absolute workspace folder path returned by the plan tool. Optional for a single folder." },
-            "planId": { "type": "string", "description": "The current ID returned by privateAiConfig_planSync." },
-            "allowPartial": { "type": "boolean", "description": "Set to true only when the user requests syncing the remaining changes. Every unresolved conflict must have an explicit skip decision." },
+            "workspace": {
+              "type": "string",
+              "description": "Absolute workspace folder path returned by the plan tool. Optional for a single folder."
+            },
+            "planId": {
+              "type": "string",
+              "description": "The current ID returned by privateAiConfig_planSync."
+            },
+            "allowPartial": {
+              "type": "boolean",
+              "description": "Set to true only when the user requests syncing the remaining changes. Every unresolved conflict must have an explicit skip decision."
+            },
             "decisions": {
               "type": "array",
               "items": {
                 "type": "object",
                 "properties": {
-                  "dest": { "type": "string", "description": "The exact managed, workspace-relative path from the plan." },
-                  "choice": { "type": "string", "enum": ["mine", "theirs", "merged", "skip"], "description": "Choose one allowed option. Mine keeps the workspace side. Theirs keeps the colleague's side. Skip leaves the decision pending." },
-                  "target": { "type": "string", "enum": ["origin", "override"], "description": "Publication target for an inherited file. Origin modifies its shared profile. Override writes to the linked profile." },
-                  "resolutions": { "type": "array", "items": { "type": "string" }, "description": "Replacement text per hunk in order, preserving line breaks. Only supply for a merged text conflict." }
+                  "dest": {
+                    "type": "string",
+                    "description": "The exact managed, workspace-relative path from the plan."
+                  },
+                  "choice": {
+                    "type": "string",
+                    "enum": [
+                      "mine",
+                      "theirs",
+                      "merged",
+                      "skip"
+                    ],
+                    "description": "Choose one allowed option. Mine keeps the workspace side. Theirs keeps the colleague's side. Skip leaves the decision pending."
+                  },
+                  "resolutions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Replacement text per hunk in order, preserving line breaks. Only supply for a merged text conflict."
+                  }
                 },
-                "required": ["dest", "choice"]
+                "required": [
+                  "dest",
+                  "choice"
+                ]
               }
             }
           },
-          "required": ["planId", "decisions"]
+          "required": [
+            "planId",
+            "decisions"
+          ]
         }
       }
     ],
@@ -146,7 +202,11 @@
       ]
     },
     "commands": [
-      { "command": "privateAiConfig.configureMcp", "title": "Connect External Agent", "category": "Private AI" },
+      {
+        "command": "privateAiConfig.configureMcp",
+        "title": "Connect External Agent",
+        "category": "Private AI"
+      },
       {
         "command": "privateAiConfig.reviewConflict",
         "title": "Review Conflict",
@@ -296,7 +356,7 @@
           "type": "boolean",
           "default": false,
           "scope": "machine",
-          "description": "Allow VS Code Chat to write and push full Private AI syncs for linked profiles without asking each time, including validated text merges. Partial syncs, deletions, warnings, whole-file conflict choices, and writes to shared source profiles still require confirmation."
+          "description": "Allow VS Code Chat to write and push full Private AI syncs for linked profiles without asking each time, including validated text merges. Partial syncs, deletions, warnings, and whole-file conflict choices still require confirmation."
         }
       }
     }

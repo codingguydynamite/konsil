@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
-import { describePlan, readInput, applyInput, needsApproval } from "../agent/tools";
-import { syncPlanId, conflictDetails, prepareDecisions } from "../ui/agent-sync-plan";
+import { describePlan, readInput, applyInput, reviewAgentPlan } from "../agent/tools";
+import { syncPlanId, conflictDetails } from "../agent/sync-plan";
 import { SyncEngine } from "../core/sync-engine";
 import { applyIgnore, computeEntries, listTracked, workspacePrefix } from "../core/ignore";
 import { withLock } from "../core/profile-ops";
@@ -64,20 +64,16 @@ export async function runTool(
         stop = { status: "stale-plan" };
         return;
       }
-      const decisions = prepareDecisions(plan, conflicts, project.profileId, input.decisions);
-      const byPath = new Map(decisions.map((d) => [d.dest, d]));
-      const pending = conflicts.filter((c) => byPath.get(c.dest)?.choice === "skip");
-      const changes = plan.items.filter((i) => i.action !== "NONE");
-      if (
-        pending.length &&
-        (!input.allowPartial || changes.every((i) => byPath.get(i.dest)?.choice === "skip"))
-      ) {
-        stop = { status: "conflicts-pending", conflicts: pending.map((c) => c.dest) };
+      const review = reviewAgentPlan(plan, conflicts, input);
+      if (review.status === "conflicts-pending") {
+        stop = review;
         return;
       }
-      if (needsApproval(plan, decisions)) {
+      const { changes, decisions } = review;
+      if (review.requiresApproval) {
+        const byPath = new Map(decisions.map(d => [d.dest, d]));
         const lines = changes.map((i) =>
-          [i.dest, i.action, byPath.get(i.dest)?.choice, byPath.get(i.dest)?.target, ...i.warnings]
+          [i.dest, i.action, byPath.get(i.dest)?.choice, ...i.warnings]
             .filter(Boolean)
             .join("  "),
         );

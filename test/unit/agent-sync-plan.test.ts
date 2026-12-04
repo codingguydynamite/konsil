@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conflictDetails, prepareDecisions, syncPlanId } from "../../src/ui/agent-sync-plan";
+import { conflictDetails, prepareDecisions, syncPlanId } from "../../src/agent/sync-plan";
 import type { ConflictData, SyncPlan } from "../../src/core/types";
 
 const dest = "AGENTS.md";
@@ -33,34 +33,25 @@ describe("agent sync plan", () => {
       status: "conflict", hunkCount: 1, local: "ours\n", base: "base\n", remote: "theirs\n",
       before: "new heading\n", after: "new ending\n",
     });
-    const result = prepareDecisions(plan, [conflict], "main", [{ dest, choice: "merged", resolutions: ["both\n"] }]);
+    const result = prepareDecisions(plan, [conflict], [{ dest, choice: "merged", resolutions: ["both\n"] }]);
     expect(result).toEqual([{ dest, choice: "merged", mergedContent: Buffer.from("new heading\nboth\nnew ending\n") }]);
   });
 
   it("rejects omitted, duplicate and extra decisions", () => {
     const decision = { dest, choice: "theirs" as const };
-    expect(() => prepareDecisions(plan, [conflict], "main", [])).toThrow(/decision/i);
-    expect(() => prepareDecisions(plan, [conflict], "main", [decision, decision])).toThrow(/duplicate/i);
-    expect(() => prepareDecisions(plan, [conflict], "main", [{ ...decision, dest: "../AGENTS.md" }])).toThrow();
-  });
-
-  it("requires a target before publishing a change to an inherited file", () => {
-    const inherited = { ...plan, items: [{ ...plan.items[0], origin: "shared" }] };
-    expect(() => prepareDecisions(inherited, [conflict], "main", [{ dest, choice: "mine" }])).toThrow(/target/i);
-    expect(prepareDecisions(inherited, [conflict], "main", [{ dest, choice: "mine", target: "override" }]))
-      .toEqual([{ dest, choice: "mine", target: "override" }]);
-    expect(prepareDecisions(inherited, [conflict], "main", [{ dest, choice: "theirs" }]))
-      .toEqual([{ dest, choice: "theirs" }]);
+    expect(() => prepareDecisions(plan, [conflict], [])).toThrow(/decision/i);
+    expect(() => prepareDecisions(plan, [conflict], [decision, decision])).toThrow(/duplicate/i);
+    expect(() => prepareDecisions(plan, [conflict], [{ ...decision, dest: "../AGENTS.md" }])).toThrow();
   });
 
   it("rejects unresolved markers, invalid JSON and truncated hunk lists", () => {
-    expect(() => prepareDecisions(plan, [conflict], "main", [{ dest, choice: "merged", resolutions: ["<<<<<<< local\n"] }]))
+    expect(() => prepareDecisions(plan, [conflict], [{ dest, choice: "merged", resolutions: ["<<<<<<< local\n"] }]))
       .toThrow(/marker/i);
-    expect(() => prepareDecisions(plan, [conflict], "main", [{ dest, choice: "merged", resolutions: [] }]))
+    expect(() => prepareDecisions(plan, [conflict], [{ dest, choice: "merged", resolutions: [] }]))
       .toThrow(/hunk/i);
     const jsonDest = ".claude/settings.json";
     const json = { ...plan, items: [{ ...plan.items[0], dest: jsonDest }] };
-    expect(() => prepareDecisions(json, [{ ...conflict, dest: jsonDest }], "main",
+    expect(() => prepareDecisions(json, [{ ...conflict, dest: jsonDest }],
       [{ dest: jsonDest, choice: "merged", resolutions: ["not json"] }])).toThrow(/JSON/);
   });
 

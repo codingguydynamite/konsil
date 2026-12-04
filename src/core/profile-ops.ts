@@ -14,12 +14,12 @@ export async function withLock<T>(storage:string,work:()=>Promise<T>):Promise<T>
   if(!lock)throw new Blocked("locked");
   try{return await work();}finally{await lock.release();}
 }
-export async function createProfileAndPush(storage:string,repo:PrivateRepo,remote:string,id:string,description:string,parents:string[]){
+export async function createProfileAndPush(storage:string,repo:PrivateRepo,remote:string,id:string,description:string){
   return withLock(storage,async()=>{
     const reason=await repo.preflight(remote);if(reason)throw new Blocked(reason);
     for(let attempt=0;attempt<2;attempt++){
       const tip=await repo.fetchAndFastForward(attempt === 0);if(typeof tip!=="string")throw new Blocked(tip.reason);
-      const paths=await writeNewProfile(repo.repoDir,id,description,parents);
+      const paths=await writeNewProfile(repo.repoDir,id,description);
       const commit=await repo.commitPaths(paths,"pacm: create profile "+id);
       if(!commit)throw new Error("Profile was not committed");
       let result;try{result=await repo.push();}catch{result="error";}

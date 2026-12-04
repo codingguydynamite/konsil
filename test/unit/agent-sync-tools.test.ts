@@ -175,19 +175,15 @@ it("remembers approval for future full Chat syncs only when the user chooses the
   expect(write).toHaveBeenCalledTimes(2);
 });
 
-it("still asks before skipping conflicts, discarding a whole conflict version, or publishing to a shared profile", async () => {
-  const { dest, invoke, plan, update, write } = setup(true, true);
+it("still asks before skipping conflicts, or discarding a whole conflict version", async () => {
+  const { dest, invoke, update, write } = setup(true, true);
   const { planId } = await invoke("planSync", {});
   expect(await invoke("applySync", { planId, allowPartial: true, decisions: [{ dest, choice: "skip" }] }))
     .toMatchObject({ status: "cancelled" });
   expect(await invoke("applySync", { planId, decisions: [{ dest, choice: "mine" }] }))
     .toMatchObject({ status: "cancelled" });
 
-  Object.assign(plan.items[0], { origin: "shared", remote: "remote-hash" });
-  const shared = await invoke("planSync", {});
-  const decisions = [{ dest, choice: "merged", target: "origin", resolutions: ["local\nremote\n"] }];
-  expect(await invoke("applySync", { planId: shared.planId, decisions })).toMatchObject({ status: "cancelled" });
-  expect(mocks.confirm).toHaveBeenCalledTimes(3);
+  expect(mocks.confirm).toHaveBeenCalledTimes(2);
   expect(mocks.confirm.mock.calls.every((args) => !args.includes("Always apply full Chat syncs"))).toBe(true);
   expect(update).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();

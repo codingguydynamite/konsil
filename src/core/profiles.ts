@@ -9,7 +9,6 @@ const idSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
 const manifestSchema = z.object({
   version: z.literal(1),
   description: z.string(),
-  extends: z.array(idSchema),
 });
 type Manifest = z.infer<typeof manifestSchema>;
 
@@ -55,7 +54,7 @@ export async function listProfiles(repo: string): Promise<string[]> {
   return ids.sort();
 }
 
-async function loadManifest(repo: string, id: string) {
+export async function readProfile(repo: string, id: string): Promise<Manifest> {
   await profileDirectory(repo, id);
   const manifest = await resolveInside(repo, `profiles/${id}/profile.json`);
   const text = await fs.readFile(manifest, "utf8");
@@ -66,79 +65,61 @@ async function loadManifest(repo: string, id: string) {
   }
 }
 
-async function validateParents(repo: string, id: string, parents: string[]) {
-  for (const parent of parents) {
-    if (parent === id) throw new Error("Profile cannot extend itself");
-    const manifest = await loadManifest(repo, parent);
-    if (manifest.extends.length) throw new Error("Profile inheritance exceeds one level");
-  }
-}
-
-export async function readProfile(repo: string, id: string): Promise<Manifest> {
-  const manifest = await loadManifest(repo, id);
-  await validateParents(repo, id, manifest.extends);
-  return manifest;
-}
-
 type OnSkippedPath = (dest: string) => void;
 
-export async function effectiveFiles(repo: string, id: string, onSkipped?: OnSkippedPath): Promise<ProfileFile[]> {
-  const manifest = await readProfile(repo, id);
-  const origins = [...manifest.extends, id];
-  if (onSkipped && process.platform === "win32") await reportSparseFiles(repo, origins, onSkipped);
-  return collectFiles(repo, origins, onSkipped);
+export async function listProfileFiles(repo: string, id: string, onSkipped?: OnSkippedPath): Promise<ProfileFile[]> {
+  await readProfile(repo, id);
+  if (onSkipped && process.platform === "win32") await reportSparseFiles(repo, id, onSkipped);
+  return collectFiles(repo, id, onSkipped);
 }
 
-async function reportSparseFiles(repo: string, origins: string[], onSkipped: OnSkippedPath): Promise<void> {
-  const result = await runGit(["ls-files", "-t", "-z", "--", ...origins.map((origin) => `profiles/${origin}/files`)], { cwd: repo });
+async function reportSparseFiles(repo: string, id: string, onSkipped: OnSkippedPath): Promise<void> {
+  const root = `profiles/${id}/files`;
+  const result = await runGit(["ls-files", "-t", "-z", "--", root], { cwd: repo });
   if (result.code !== 0) return; // Directory-backed profile readers may have no Git index.
-  const prefixes = origins.map((origin) => `S profiles/${origin}/files/`);
+  const prefix = `S ${root}/`;
   for (const entry of result.stdout.split("\0")) {
-    const prefix = prefixes.find((candidate) => entry.startsWith(candidate));
-    if (!prefix) continue;
+    if (!entry.startsWith(prefix)) continue;
     const dest = entry.slice(prefix.length);
     if (hasWindowsDeviceName(dest)) onSkipped(dest);
   }
 }
 
-async function collectFiles(repo: string, origins: string[], onSkipped?: OnSkippedPath): Promise<ProfileFile[]> {
+async function collectFiles(repo: string, id: string, onSkipped?: OnSkippedPath): Promise<ProfileFile[]> {
   const files = new Map<string, ProfileFile>();
-  for (const origin of origins) {
-    const root = `profiles/${origin}/files`;
-    const directory = await resolveInside(repo, root);
-    try {
-      await fs.lstat(directory);
-    } catch (error) {
-      if (missing(error)) continue;
-      throw error;
-    }
-    async function walk(relative: string, absolute: string): Promise<void> {
-      for (const entry of await fs.readdir(absolute, { withFileTypes: true })) {
-        const dest = relative + entry.name;
-        if (hasWindowsDeviceName(dest)) {
-          onSkipped?.(dest);
-          continue;
-        }
-        validateDestPath(dest);
-        const repoPath = `${root}/${dest}`;
-        const target = await resolveInside(repo, repoPath);
-        if (entry.isDirectory()) await walk(dest + "/", target);
-        else if (entry.isFile()) files.set(dest, { dest, origin, repoPath });
-        else throw new Error("Unsupported profile file");
-      }
-    }
-    await walk("", directory);
+  const root = `profiles/${id}/files`;
+  const directory = await resolveInside(repo, root);
+  try {
+    await fs.lstat(directory);
+  } catch (error) {
+    if (missing(error)) return [];
+    throw error;
   }
+  async function walk(relative: string, absolute: string): Promise<void> {
+    for (const entry of await fs.readdir(absolute, { withFileTypes: true })) {
+      const dest = relative + entry.name;
+      if (hasWindowsDeviceName(dest)) {
+        onSkipped?.(dest);
+        continue;
+      }
+      validateDestPath(dest);
+      const repoPath = `${root}/${dest}`;
+      const target = await resolveInside(repo, repoPath);
+      if (entry.isDirectory()) await walk(dest + "/", target);
+      else if (entry.isFile()) files.set(dest, { dest, origin: id, repoPath });
+      else throw new Error("Unsupported profile file");
+    }
+  }
+  await walk("", directory);
   const destinations = [...files.keys()].sort();
   if (hasCaseCollision(destinations).length) throw new Error("Profile destination case collision");
   return destinations.map(dest => files.get(dest)!);
 }
 
-export async function writeNewProfile(repo: string, id: string, description: string, parents: string[]): Promise<string[]> {
+export async function writeNewProfile(repo: string, id: string, description: string): Promise<string[]> {
   const directory = await profileDirectory(repo, id);
-  const manifest = parseManifest({ version: 1, description, extends: parents });
-  await validateParents(repo, id, manifest.extends);
-  await collectFiles(repo, [...manifest.extends, id]);
+  const manifest = parseManifest({ version: 1, description });
+  await collectFiles(repo, id);
   await fs.mkdir(directory, { recursive: true });
   const repoPath = `profiles/${id}/profile.json`;
   const target = await resolveInside(repo, repoPath);

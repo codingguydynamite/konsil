@@ -4,10 +4,10 @@ import { resolveInside } from "./paths";
 import { contentHash,isBinary,normalizeEol } from "./hash";
 import type { StateStore } from "./state";
 import type { PrivateRepo } from "../git/private-repo";
-import type { Decision,Project,SyncResult } from "./types";
+import type { Project,SyncResult } from "./types";
 import type { Tracked } from "./sync-snapshot";
 
-export interface PublishChoice { hash?:string; target?:Decision["target"] }
+export interface PublishChoice { hash?:string }
 export async function publish(repo:PrivateRepo,state:StateStore,project:Project,tip:string,
   choices:Map<string,PublishChoice>,skipped:Set<string>,isTracked:Tracked,workspaceRoot?:string):Promise<SyncResult|"retry"|"empty"> {
   const baseline=await state.readBaseline(project.id), root=workspaceRoot??fileURLToPath(project.workspaceUri);
@@ -18,12 +18,9 @@ export async function publish(repo:PrivateRepo,state:StateStore,project:Project,
     if(base?.hash===choice.hash)continue;
     const bytes=await readIfExists(await resolveInside(root,dest));
     if((bytes && contentHash(bytes))!==choice.hash || await isTracked(dest))throw new Error("Workspace changed after review");
-    const foreign=base && base.origin!==project.profileId;
-    if(foreign && (!choice.target || (!bytes && choice.target!=="origin")))throw new Error("Missing publication target");
-    const origin=foreign && choice.target==="origin"?base.origin:project.profileId;
-    const repoPath="profiles/"+origin+"/files/"+dest;
+    const repoPath="profiles/"+project.profileId+"/files/"+dest;
     const target=await resolveInside(repo.repoDir,repoPath);
-    writes.push({dest,origin,repoPath,target,bytes:bytes && (isBinary(bytes)?bytes:normalizeEol(bytes))});
+    writes.push({dest,repoPath,target,bytes:bytes && (isBinary(bytes)?bytes:normalizeEol(bytes))});
   }
   if(!writes.length)return "empty";
   for(const w of writes){
@@ -43,7 +40,7 @@ export async function publish(repo:PrivateRepo,state:StateStore,project:Project,
   }
   for(const w of writes){
     if(w.bytes===undefined)delete baseline.files[w.dest];
-    else Object.defineProperty(baseline.files,w.dest,{value:{hash:await state.putBlob(w.bytes),origin:w.origin},enumerable:true,writable:true,configurable:true});
+    else Object.defineProperty(baseline.files,w.dest,{value:{hash:await state.putBlob(w.bytes),origin:project.profileId},enumerable:true,writable:true,configurable:true});
   }
   await state.writeBaseline({...baseline,baseCommit:commit});
   return {status:"synced",commit,skipped:[...skipped]};

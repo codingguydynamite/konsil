@@ -2,6 +2,7 @@
   "compilerOptions": {
     "target": "ES2022",
     "module": "commonjs",
+    "resolveJsonModule": true,
     "moduleResolution": "node",
     "lib": ["ES2022"],
     "strict": true,

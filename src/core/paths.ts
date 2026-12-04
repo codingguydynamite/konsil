@@ -1,4 +1,4 @@
-// Path safety (SPEC §13). All paths read from a manifest, a directory listing,
+// Path safety. All paths read from a manifest, a directory listing,
 // a baseline file or a decision pass through here before any file operation.
 // No `vscode` import (this is src/core).
 
@@ -13,7 +13,7 @@ const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 /**
  * Validate a destination path. Returns the same string when valid; throws
  * `PathError` for anything that could escape the workspace or hit a platform
- * trap (SPEC §13): empty, absolute, drive letter, backslashes, NUL, empty/`.`/`..`
+ * trap: empty, absolute, drive letter, backslashes, NUL, empty/`.`/`..`
  * segments, a `.git` segment (any case), segments ending in space or dot, and
  * Windows reserved names.
  */

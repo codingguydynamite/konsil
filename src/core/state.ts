@@ -1,4 +1,4 @@
-// Local state store under the global storage directory (SPEC §4).
+// Local state store under the global storage directory.
 // No `vscode` import (src/core rule).
 
 import * as fsp from "node:fs/promises";
@@ -10,7 +10,7 @@ import type { Baseline, Project, Sha256 } from "./types";
 import { validateDestPath } from "./paths";
 import { atomicWrite, readIfExists, removeIfExists } from "./fsx";
 
-// --- Zod schemas (SPEC §4: every JSON file is validated on read and write) ---
+// Zod schemas validate every JSON file on read and write.
 
 const ProjectSchema = z.object({
   id: z.string(),
@@ -60,7 +60,7 @@ interface StateReadOptions {
 /**
  * Read a JSON file and validate it with `schema`. Returns undefined when the
  * file is missing or fails validation; a failing file is renamed to
- * `<name>.corrupt-<timestamp>` unless this is a read-only lookup (SPEC §4).
+ * `<name>.corrupt-<timestamp>` unless this is a read-only lookup.
  */
 async function readJsonOrMissing<T>(
   filePath: string,
@@ -131,7 +131,7 @@ export class StateStore {
     await this.writeJson(this.projectsPath, data);
   }
 
-  /** Remove the project entry and its baseline file (SPEC §7.6 unlink). */
+  /** Remove the project entry and its baseline file. */
   async removeProject(projectId: string): Promise<void> {
     const data = await readJsonOrMissing(this.projectsPath, ProjectsFileSchema);
     if (data !== undefined) {
@@ -148,7 +148,11 @@ export class StateStore {
       BaselineSchema,
       options,
     );
-    if (existing !== undefined) return existing;
+    if (existing !== undefined) {
+      // Only files from the linked profile may establish a sync baseline.
+      const files = Object.fromEntries(Object.entries(existing.files).filter(([, entry]) => entry.origin === existing.profileId));
+      return { ...existing, files };
+    }
     const project = (await this.listProjects(options)).find((p) => p.id === projectId);
     return {
       version: 1,
@@ -175,7 +179,7 @@ export class StateStore {
 
   /**
    * Store content-addressed blob under `blobs/<hash>` (if not already there)
-   * and return the hash (SPEC §4 "Blobs").
+   * and return the hash.
    */
   async putBlob(bytes: Uint8Array): Promise<Sha256> {
     const hash =

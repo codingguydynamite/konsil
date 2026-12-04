@@ -23,11 +23,6 @@ it.each([2,3])("mass deletion with %i of five missing",missing=>{
   expect(plan.massDeletion).toBe(missing===3);
   expect(plan.items.find(i=>i.dest==="e")?.action).toBe(missing===3?"ADD_TO_WORKSPACE":"DELETE_IN_REPO");
 });
-it("requires a decision for foreign publication",()=>{
-  const remote={...side("x"),origin:"shared"};
-  const plan=buildPlan({baseline:{...baseline,files:{a:remote}},local:new Map([["a",side("y")]]),remote:new Map([["a",remote]]),linkedProfile:"own"});
-  expect(plan.items[0]).toMatchObject({action:"UPDATE_REPO",origin:"shared",needsDecision:true});
-});
 it.each(["base","local","remote"])("binary %s in row nine",which=>{
   const plan=buildPlan({baseline:{...baseline,files:{a:side("x")}},baseBinary:new Set(which==="base"?["a"]:[]),local:new Map([["a",{...side("y"),binary:which==="local"}]]),remote:new Map([["a",{...side("z"),binary:which==="remote"}]]),linkedProfile:"own"});
   expect(plan.items[0]).toMatchObject({action:"CONFLICT",conflictKind:"binary",needsDecision:true});

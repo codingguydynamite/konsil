@@ -1,3 +1,4 @@
+import { allowedChoices } from "../core/review-choices";
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import { readIfExists } from "../core/fsx";
@@ -6,7 +7,7 @@ import { resolveInside } from "../core/paths";
 import { clearPending } from "../core/pending";
 import type { Choice, ConflictData, Decision, PlanItem, Project, SyncPlan, SyncUi } from "../core/types";
 import { conflictMarkerText, editConflict } from "./conflict-ui";
-import { allowedChoices, choiceLabel, rows, type ReviewRow } from "./review-model";
+import { choiceLabel, rows, type ReviewRow } from "./review-model";
 import type { Services } from "./services";
 import { showDiff } from "./virtual-docs";
 import { renderConflictDraft } from "./conflict-blocks";
@@ -69,7 +70,7 @@ export class ReviewUi implements SyncUi {
   ) {}
 
   private async diff(item: PlanItem, conflict?: ConflictData, readOnlyPreview = false): Promise<boolean> {
-    const repoPath = "profiles/" + item.origin + "/files/" + item.dest;
+    const repoPath = "profiles/" + this.project.profileId + "/files/" + item.dest;
     const local = conflict
       ? conflict.local
       : item.local ? await readIfExists(await resolveInside(this.root, item.dest)) : undefined;
@@ -119,7 +120,7 @@ export class ReviewUi implements SyncUi {
         if (resolved === undefined) return;
         decision.mergedContent = resolved;
       }
-      return this.chooseTarget(item, decision);
+      return decision;
     }
   }
 
@@ -130,28 +131,10 @@ export class ReviewUi implements SyncUi {
   ): Promise<Decision | undefined> {
     const text = renderConflictDraft(conflict);
     if (text === undefined) return this.choose(item, conflict, getPendingDir, true, true);
-    const decision = await openConflictEditor({
+    return openConflictEditor({
       dest: item.dest, text, draftDir: await getPendingDir(), workspaceText: printable(conflict.local),
       choose: () => this.choose(item, conflict, getPendingDir, true),
     });
-    return decision?.choice === "merged" ? this.chooseTarget(item, decision) : decision;
-  }
-
-  private async chooseTarget(item: PlanItem, decision: Decision): Promise<Decision | undefined> {
-    if (item.origin !== this.project.profileId && (decision.choice === "mine" || decision.choice === "merged")) {
-      const options: { label: string; target: NonNullable<Decision["target"]> }[] = [
-        { label: "Change shared profile " + item.origin, target: "origin" },
-      ];
-      if (item.local || decision.choice === "merged") {
-        options.unshift({ label: "Override in " + this.project.profileId, target: "override" });
-      }
-      const target = await vscode.window.showQuickPick(options, {
-        placeHolder: "Where should this edit be published?",
-      });
-      if (!target) return;
-      decision.target = target.target;
-    }
-    return decision;
   }
 
   async review(plan: SyncPlan, conflicts: ConflictData[], statusOnly = false): Promise<Decision[] | undefined> {

@@ -1,4 +1,4 @@
-// File-system helpers for repo/state writes (SPEC §4, §5).
+// File-system helpers for repo/state writes.
 // No `vscode` import (src/core rule).
 
 import * as crypto from "node:crypto";
@@ -16,7 +16,7 @@ export async function readIfExists(p: string): Promise<Uint8Array | undefined> {
 }
 
 /**
- * Atomic write (SPEC §4: temp file + rename). The temp file is created in the
+ * Atomic write with a temporary file and rename. The temp file is created in the
  * SAME directory as the target so the rename is on the same volume. Parent
  * directories are created on demand. The temp file is removed on failure so
  * partial writes never leave stray files behind.

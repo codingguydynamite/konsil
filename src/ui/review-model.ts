@@ -1,16 +1,6 @@
 import type { Choice, PlanItem, SyncPlan } from "../core/types";
 import { colleagueChanges } from "./conflict-labels";
 
-export function allowedChoices(item: PlanItem): Choice[] {
-  if (!item.needsDecision) return [];
-  if (item.action === "MERGED") return ["merged", "mine", "skip"];
-  if (item.action === "CONFLICT" && (item.conflictKind === "content" || item.conflictKind === "add-add")) {
-    return ["mine", "theirs", "merged", "skip"];
-  }
-  if (item.action === "CONFLICT" || item.action.startsWith("DELETE_")) return ["mine", "theirs", "skip"];
-  return ["mine", "skip"];
-}
-
 export function choiceLabel(item: PlanItem, choice: Choice): string {
   switch (choice) {
     case "skip":

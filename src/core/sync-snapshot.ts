@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { isPreviousProfileVersion } from "../git/profile-history";
-import { effectiveFiles } from "./profiles";
+import { listProfileFiles } from "./profiles";
 import { validateDestPath, resolveInside } from "./paths";
 import { scanWorkspace, isExcludedName, matchesPattern, type WorkspaceSkipReason } from "./scanner";
 import { contentHash,isBinary,normalizeEol } from "./hash";
@@ -25,7 +25,7 @@ export async function snapshot(root:string,repo:string,baseline:Baseline,profile
     skipped.add(dest);
     skipReasons.set(dest, reason);
   };
-  const profileFiles=await effectiveFiles(repo,profile,(dest)=>skip(dest,"profile-path"));
+  const profileFiles=await listProfileFiles(repo,profile,(dest)=>skip(dest,"profile-path"));
   const extraDests=[...new Set([...Object.keys(baseline.files),...profileFiles.map(f=>f.dest)])];
   const scan=await scanWorkspace(root,{...settings,extraDests,isTracked});
   if(scan.skipped.some(s=>s.reason==="file-limit")) throw new Error("Workspace scan file limit reached");
@@ -69,7 +69,7 @@ export async function snapshot(root:string,repo:string,baseline:Baseline,profile
       if(result?.clean && (!dest.toLowerCase().endsWith(".json") || isValidJson(result.text))){
         item.action="MERGED";
         item.warnings=scanSecrets(result.text).map(hit=>hit.rule+" on line "+hit.line);
-        item.needsDecision=item.origin!==profile || item.warnings.length>0;
+        item.needsDecision=item.warnings.length>0;
         merged.set(dest,Buffer.from(result.text));
       }else{
         item.action="CONFLICT";item.conflictKind="content";item.needsDecision=true;
@@ -78,7 +78,7 @@ export async function snapshot(root:string,repo:string,baseline:Baseline,profile
     }
     if(item.action==="CONFLICT"){
       if(item.conflictKind==="add-add" && local && right && !isBinary(local) && !isBinary(right)){
-        const repoPath = `profiles/${item.origin}/files/${dest}`;
+        const repoPath = `profiles/${profile}/files/${dest}`;
         if (await isPreviousProfileVersion(repo, repoPath, local, right)) {
           item.action = "UPDATE_WORKSPACE";
           item.base = item.local;

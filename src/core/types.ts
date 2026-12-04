@@ -1,4 +1,4 @@
-// Shared types for the Private AI Config Manager. Copy from SPEC §14 exactly.
+// Shared types for Private AI.
 // Files in src/core/** must not import `vscode`.
 
 export type DestPath = string;
@@ -57,11 +57,11 @@ export type SyncResult =
   | { status: 'pulled-not-pushed'; detail: string; skipped: DestPath[] }
   | { status: 'blocked'; reason: BlockReason; detail?: string };
 
-// --- Error classes (added for T02; not part of the SPEC §14 block) ---
+// Error classes.
 
 export type GitErrorKind = 'timeout' | 'failed' | 'not-installed';
 
-/** Thrown when a destination path is rejected by the path-safety checks (SPEC §13). */
+/** Thrown when a destination path is rejected by the path-safety checks. */
 export class PathError extends Error {
   readonly path: string;
   constructor(path: string, message?: string) {
@@ -71,7 +71,7 @@ export class PathError extends Error {
   }
 }
 
-/** Thrown by the Git runner for timeouts and a missing Git binary (SPEC §10.1). */
+/** Thrown by the Git runner for timeouts and a missing Git binary. */
 export class GitError extends Error {
   readonly kind: GitErrorKind;
   readonly stderr: string;

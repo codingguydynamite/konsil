@@ -5,7 +5,7 @@ interface Side { hash: string; binary: boolean }
 interface PlannerInput {
   baseline: Baseline;
   local: ReadonlyMap<string,Side>;
-  remote: ReadonlyMap<string,Side & { origin: string }>;
+  remote: ReadonlyMap<string,Side>;
   linkedProfile: string;
   baseBinary?: ReadonlySet<string>;
 }
@@ -39,17 +39,15 @@ export function buildPlan(input: PlannerInput): SyncPlan {
     const left = input.local.get(dest);
     const right = input.remote.get(dest);
     const base = entry?.hash, local = left?.hash, remote = right?.hash;
-    const origin = right?.origin ?? entry?.origin ?? input.linkedProfile;
     let classification = classify(base,local,remote);
     if (classification === "MERGE" && (left?.binary || right?.binary || input.baseBinary?.has(dest))) classification="binary";
     if (massDeletion && classification === "DELETE_IN_REPO") classification="ADD_TO_WORKSPACE";
-    const common = {dest,base,local,remote,origin,warnings:[]};
+    const common = {dest,base,local,remote,origin:input.linkedProfile,warnings:[]};
     switch(classification) {
       case "add-add": case "modify-delete": case "delete-modify": case "binary": case "content":
         return {...common,action:"CONFLICT",conflictKind:classification,needsDecision:true};
       default:
-        return {...common,action:classification,needsDecision:classification.startsWith("DELETE_") ||
-          (classification === "UPDATE_REPO" && origin !== input.linkedProfile)};
+        return {...common,action:classification,needsDecision:classification.startsWith("DELETE_")};
     }
   });
   return {items,massDeletion};

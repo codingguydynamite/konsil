@@ -73,9 +73,7 @@ export async function command(name:typeof handledCommands[number],s:Services){
  case "createProfile":{
    const id=await ui.showInputBox({prompt:"New profile ID",validateInput:x=>/^[a-z0-9][a-z0-9-]{0,62}$/.test(x)?undefined:"Use lowercase letters, digits or hyphens"});if(!id)return;
    const description=await ui.showInputBox({prompt:"Profile description"});if(description===undefined)return;
-   const profiles=await listProfiles(repo.repoDir);
-   const parents=profiles.length?await ui.showQuickPick(profiles,{canPickMany:true,placeHolder:"Choose shared profiles to extend"}):[];
-   if(parents)await createProfileAndPush(storage,repo,settings.remote,id,description,parents);
+   await createProfileAndPush(storage,repo,settings.remote,id,description);
    return;
  }
  case "linkProject":case "unlinkProject":{

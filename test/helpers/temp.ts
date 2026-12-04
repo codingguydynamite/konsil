@@ -1,4 +1,4 @@
-// Test helper (T08 / SPEC §15): fresh temp directories that are removed
+// Test helper for fresh temp directories that are removed
 // automatically after each test. Fixtures only — no production code imports
 // this, and this file must not import `vscode`.
 

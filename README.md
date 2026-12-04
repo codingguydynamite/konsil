@@ -1,67 +1,116 @@
 # Private AI
 
-A VS Code extension for managing AI coding skills, instructions, prompts, and settings across machines or teammates. It keeps file history in a separate **private Git repository** and syncs files into each linked workspace, where coding agents can use them normally.
+**Share your AI coding setup with your team while keeping it out of the client’s Git repository.**
 
-## New: connect Claude Code via MCP
+Private AI is a free, open-source VS Code extension that syncs coding instructions, skills, prompts, and settings through a private Git repository. Your files stay in their usual places inside the workspace, so your coding agents can keep using them as before.
 
-In a linked workspace, open **Private AI** and choose **Actions → Connect External Agent → Connect Claude Code**. This registers the local MCP server for this project. The workspace host needs Node.js on its PATH and either the Claude Code extension's bundled executable or the Claude CLI.
+I built it for a familiar problem. Your team improves a skill or an `AGENTS.md` file, and everyone should benefit from that work. With Private AI, teammates can pull the latest version, see what changed, and resolve overlapping edits without passing files around by hand. All you need for manual sync is VS Code, Git, and a private repository.
 
-Restart Claude Code in the same project, then ask: **“Resolve conflicts and sync my Private AI profile.”** Claude uses `planSync` to find changes, `readConflict` to read overlapping edits, and `applySync` to submit its merge. Private AI checks the plan, backs up affected files, and pushes the result when there are changes to publish.
+[Install from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=codingguydynamite.private-ai) · [Source code on GitHub](https://github.com/codingguydynamite/konsil)
 
-![Private AI sidebar showing an AGENTS.md conflict and Connect External Agent under Actions](media/private-ai-sidebar.png)
+![Private AI sidebar showing a sync conflict and the Connect External Agent action](media/private-ai-sidebar.png)
 
 ## Get started
 
-1. Install Git where your workspace runs. In VS Code, search Extensions for `codingguydynamite.private-ai`. To install a local build, run `npm ci` and `npm run package`, then choose **Extensions: Install from VSIX**.
-2. Open a trusted workspace. In the Activity Bar, open **Private AI** using the shushing ninja robot icon.
-3. Create a private Git repository and give each teammate who will sync access. Set up Git authentication on the workspace host. In **Connect Repository**, enter its URL and select a branch. An empty repository can be initialized on the chosen branch.
-4. Use **Create Profile** to define a set of files, optionally inheriting from a shared profile. Use **Link Project** to choose which profile this workspace uses.
-5. Use the sidebar gear icon to choose which paths to manage. Save your changes and run **Sync**. On another machine, connect to the same repository and branch and link the same profile.
+1. **Install Private AI.** In VS Code Extensions, search for `codingguydynamite.private-ai`. Open a trusted workspace and make sure Git is available where the workspace runs.
+2. **Create a private Git repository.** You can leave it empty when creating it. Set up Git authentication on the machine or remote host where your VS Code workspace runs. Creating the first branch, creating a profile, and publishing changes require write access.
+3. **Connect the repository.** Open **Private AI** in the Activity Bar and choose **Connect Repository**. Enter the Git URL and select a branch. If the repository is empty, choose a name such as `main`. Private AI will create and push the first commit. If your Git author name or email is missing, Private AI asks for the missing details.
+4. **Create and link a profile.** A profile is the set of files your team shares for the project. Use **Create Profile** once, then select that profile in **Link Project**. If a teammate already created it, start with **Link Project**.
+5. **Review your paths and sync.** Use the sidebar gear icon or VS Code User Settings to review the paths Private AI discovers. Save your changes and select **Sync** to publish them to the shared profile.
 
-If you’re upgrading from a VSIX with the old extension ID, disable that build, then reconnect and link your workspace in the new extension. Existing configuration files remain in the workspace.
+To install a downloaded `.vsix`, open the Command Palette and choose **Extensions: Install from VSIX...**.
+
+Each workspace folder links to one profile. Share the profile name, repository URL, and branch with your teammates so they can link their own checkouts. When someone publishes a change with **Sync**, everyone else can fetch it with **Sync** or **Pull**. Anyone with read access to the private repository can read its profiles and Git history.
+
+## Manage files
+
+The sidebar lists files under **Managed by Private AI** and **Outside sync**. Defaults cover paths such as `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.claude/`, and `.codex/`. To discover an additional folder such as `.agents/skills/`, add it to **Managed Patterns**. Use workspace-relative paths with `/` separators and a trailing `/` for folders.
+
+Use **Exclude Patterns** to skip a path, including a file already in a profile or previously synced. Files tracked by the project repository stay outside sync. Built-in exclusions also skip paths such as `.env` and private key files.
+
+Private AI adds ignore rules to the local Git exclude file (`.git/info/exclude`) by default. Choose `gitignore` to use the workspace’s `.gitignore`, or `none` to manage ignore rules yourself. A manual sync in VS Code asks before updating `.gitignore`.
+
+![Managed Patterns in VS Code User Settings](media/private-ai-vscode.png)
+
+### Move a tracked file into Private AI
+
+1. Under **Outside sync**, choose **Bring Back into Sync**, then **Copy untrack command**.
+2. Run the copied command from the project’s Git root. It stages the removal from tracking and keeps your local copy. Review and commit the removal.
+3. Select **Recheck** and follow the prompts to confirm the ignore rule and sync the file.
+
+Older Git commits retain their copies. If you need to remove those too, **Open history-rewrite guide** opens GitHub’s instructions for a separate, manual process.
 
 ## Sync and resolve conflicts
 
-**Sync** pulls incoming changes, merges compatible edits, and pushes saved local changes to the private branch. **Pull** applies incoming changes locally. **Show Status** previews pending changes. For an overlapping edit, open the conflict from **Sync** to compare your changes with your colleague's and choose or edit the result. The extension backs up existing files before overwriting or deleting them.
+| Action | What it does |
+| --- | --- |
+| **Sync** | Fetches incoming changes, merges compatible edits, and pushes eligible saved changes to the private branch. |
+| **Pull** | Reviews and applies incoming changes to the workspace. |
+| **Show Status** | Previews pending changes using the local private clone. |
+| **Auto Sync** | Checks the private profile when VS Code detects a commit change on the current project branch or an upstream change consistent with a push. |
 
-In **VS Code Chat → Agent**, choose a model with tool support, type `#`, and select `#planPrivateAiSync`. Use this prompt.
+When edits overlap, open **Sync** to compare your changes with your colleague’s. Choose a version or edit the merged draft. Private AI backs up existing workspace files before overwriting or deleting them, subject to the configured backup retention.
 
-> #planPrivateAiSync Resolve conflicts and sync this workspace. Ask me if a resolution is ambiguous.
+If sync stops because the extension's private Git clone has uncommitted changes, choose **Open repository** to inspect them. Choose **Back up and discard** to save those edits and restore the clone to its last commit. The backup is under `backups/_clone/` in the extension's storage directory. It includes working copies of changed files and a separate Git patch for staged changes.
 
-VS Code 1.102 or later can also open Chat from the linked workspace's terminal. [VS Code CLI reference](https://code.visualstudio.com/docs/configure/command-line#_start-chat-from-the-command-line)
+**Auto Sync** is on by default. After the first successful sync, it can apply a plan containing only clean incoming additions and updates to paths Git already ignores. Conflicts, deletions, and local changes can require a manual **Sync**. Auto Sync only pulls. Run **Sync** when you’re ready to publish.
+
+Your private branch has its own Git history. If a change to `AGENTS.md` depends on a feature branch in the project repository, time your private **Sync** for when teammates are ready to use those instructions.
+
+## Sync with an AI agent
+
+Save any open edits before starting. An agent can use the project context to suggest how to merge conflicting instructions.
+
+If a full sync has unresolved conflicts, both VS Code Chat and MCP report `conflicts-pending` and list the affected files. Ask the agent to resolve those files and sync again. To publish the other changes first, ask it to skip the unresolved conflicts and sync the remaining files. A partial sync requires your confirmation.
+
+### VS Code Chat / GitHub Copilot
+
+Open **Agent** mode in VS Code Chat, select a model that supports tools, and pick `#planPrivateAiSync` from the `#` menu. Try this prompt.
+
+> #planPrivateAiSync Resolve conflicts and sync this workspace. Keep compatible edits from both sides and ask me when a decision is ambiguous.
+
+You can also start Chat from the linked folder’s terminal in VS Code 1.102 or later. [VS Code CLI reference](https://code.visualstudio.com/docs/configure/command-line#_start-chat-from-the-command-line)
 
 ```sh
 code chat --mode agent "#planPrivateAiSync Resolve conflicts and sync this workspace. Ask me if a resolution is ambiguous."
 ```
 
-Allow conflict sharing to let the selected model and its provider see the conflicting text. Choose **Allow and always apply full syncs** to also approve future full syncs with validated text merges. Deletions, skipped conflicts, warnings, whole-file choices, and writes to shared source profiles still require confirmation.
+When prompted, choose **Allow** to share conflict text with the selected model and its provider. **Allow and always apply full syncs** also approves future eligible full syncs. You can manage both permissions separately in User Settings.
 
-## Codex and other MCP agents
+### Claude Code, Codex, and other MCP clients
 
-For a Codex CLI session, select **Start Codex with Private AI**. The extension locates the Codex executable and opens it directly with the tools attached. On Windows it can also use the Codex desktop installation when the CLI is missing from PATH. For a persistent Codex IDE or CLI registration, **Copy Codex MCP configuration** provides the block for the trusted project’s `.codex/config.toml`. For other stdio clients, choose **Copy settings for another MCP client**. Use project-local client settings: each registration operates on exactly one linked folder. After setup the agent works with VS Code closed. Save open edits first because an external process reads files from disk.
+In a linked workspace, open **Private AI → Actions → Connect External Agent**. Have Node.js on the workspace host’s PATH so the client can start the local stdio MCP server.
 
-Connecting authorizes the external agent and its provider to read conflict hunks and apply full syncs for that project. The agent plans, reads overlapping text, and supplies a merge. The same engine verifies the plan, backs up files, and publishes. For ambiguous intent the agent asks for guidance. Deletions, whole-file choices for conflicts, warnings, skips and writes to shared source profiles require an interactive terminal decision. Use the command and arguments returned by the tool to review and approve the current proposal. To revoke access, choose **Disconnect external agents** in the same palette command.
+- **Connect Claude Code** registers the server for the workspace using the executable bundled with the Claude Code extension, when available, or the `claude` CLI. Restart Claude Code in that project and ask it to resolve conflicts and sync your Private AI profile.
+- **Start Codex with Private AI** launches a Codex session with the tools attached. To keep the registration for future sessions, use **Copy Codex MCP configuration** and add the block to `.codex/config.toml` in the trusted project. The copied paths are specific to your machine. Add `.codex/config.toml` to **Exclude Patterns** if you keep the registration there.
+- **Copy settings for another MCP client** copies a stdio server configuration for clients that accept it. Use project-local settings for the linked workspace.
 
-## Files already in the project repository
+The MCP tools `planSync`, `readConflict`, and `applySync` find pending changes, read overlapping text, and submit decisions to the sync engine. Each connection is scoped to one linked workspace. After setup, the server can work on saved files with VS Code closed.
 
-Files currently tracked by the main project repository appear under **Outside sync**. Leave them there if they should remain part of the project. To move a file to private sync, use **Bring Back into Sync → Copy untrack command**. Run the command from the project Git root, review and commit the removal, then select **Recheck**. Your local copy stays in place. If old commits also need to be cleaned, choose **Open history-rewrite guide** for the separate manual process.
+Connecting an external agent authorizes it to read conflict text and run eligible full syncs, including pushes. Your selected model and its provider may receive conflict text. For both VS Code Chat and MCP, deletions, skipped conflicts, warnings, and whole-file conflict choices require separate approval. For MCP, the tool returns a terminal command to review the proposal. Use **Disconnect external agents** to revoke access for the linked workspace.
 
 ## Settings
 
-Search for `privateAiConfig` in VS Code User Settings. The settings below use that prefix.
+Search for `privateAiConfig` in VS Code User Settings. Each setting below uses that prefix.
 
 | Setting | What it controls |
 | --- | --- |
-| `repositoryUrl`, `defaultBranch` | Private repository and branch. The default branch is `main`. |
-| `managedPatterns` | Paths to discover. Defaults include `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and folders such as `.claude/` and `.codex/`. |
-| `excludePatterns` | Paths to skip during sync, including files already in a profile. |
-| `ignoreTarget` | Where to add ignore rules for untracked paths. Use `exclude` (local `.git/info/exclude`, the default), `gitignore` (workspace `.gitignore`), or `none`. |
-| `sync.afterGitChange` (Auto Sync) | On by default. Checks the private profile when a project commit or pull changes the current branch's commit, or a push updates its upstream. Applies clean incoming additions and updates to already ignored paths and offers **Sync** for changes that need attention. |
-| `chat.shareConflictContent`, `chat.autoApplySync` | Allow Chat to read conflicting text or apply eligible full syncs without repeated approval. Both default to off. |
-| `backupRetention`, `sync.maxRetries` | Keep 10 backup runs and try sync up to 3 times by default. |
+| `repositoryUrl` | Private Git repository to sync with. |
+| `defaultBranch` | Branch for profiles and files. Defaults to `main`. |
+| `managedPatterns` | Exact file paths and folders to discover in the workspace. |
+| `excludePatterns` | Paths to skip, including paths already in a profile. |
+| `ignoreTarget` | Where to manage ignore rules. Choose `exclude` (default), `gitignore`, or `none`. |
+| `sync.afterGitChange` | Turns Auto Sync on or off. Defaults to `true`. |
+| `chat.shareConflictContent` | Allows VS Code Chat’s model and provider to receive conflict hunks. Defaults to `false`. |
+| `chat.autoApplySync` | Allows VS Code Chat to apply eligible full syncs without prompting each time. Defaults to `false`. |
+| `backupRetention` | Number of backup runs kept per linked project. Defaults to `10`. |
+| `sync.maxRetries` | Maximum sync attempts when the private branch moves during a push. Defaults to `3`. |
 
-If you set `privateAiConfig.sync.afterGitChange` in `settings.json` before this update, use `false` in place of `"off"` or `true` in place of `"review"` or `"pull"`.
+## What’s next?
 
-For managed and excluded paths, use an exact workspace-relative file path or a folder ending in `/`, such as `.agents/skills/`.
+- Smoother setup and conflict review with fewer interruptions.
+- Faster synchronization, especially for larger profiles.
+- Easier connections to tools such as Claude Desktop.
+- Fewer runtime dependencies, with the goal of removing them entirely.
 
-![Managed Patterns in VS Code User Settings](media/private-ai-vscode.png)
+Private AI is MIT-licensed. If something feels clunky or you have an idea, [open an issue on GitHub](https://github.com/codingguydynamite/konsil/issues).

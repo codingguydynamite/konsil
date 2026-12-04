@@ -1,7 +1,13 @@
 import { expect, it, vi } from "vitest";
+import { version } from "../../package.json";
 import { dispatch } from "../../src/mcp/protocol";
 import { needsApproval } from "../../src/agent/tools";
 import type { PlanItem } from "../../src/core/types";
+
+it("reports the extension version during initialization", async () => {
+  const reply = await dispatch({ jsonrpc: "2.0", id: 1, method: "initialize" }, vi.fn());
+  expect(reply).toMatchObject({ result: { serverInfo: { name: "private-ai", version } } });
+});
 
 it("advertises only the three workspace-scoped sync tools", async () => {
   const invoke = vi.fn();
@@ -12,7 +18,10 @@ it("advertises only the three workspace-scoped sync tools", async () => {
   expect(invoke).not.toHaveBeenCalled();
 });
 
-it("rejects tool-supplied approval flags before invoking apply", async () => {
+it.each([
+  { planId: "a".repeat(64), decisions: [], approved: true },
+  { planId: "a".repeat(64), decisions: [{ dest: "a.md", choice: "mine", target: "origin" }] },
+])("rejects unsupported apply arguments", async (arguments_) => {
   const invoke = vi.fn();
   const reply = await dispatch(
     {
@@ -21,7 +30,7 @@ it("rejects tool-supplied approval flags before invoking apply", async () => {
       method: "tools/call",
       params: {
         name: "applySync",
-        arguments: { planId: "a".repeat(64), decisions: [], approved: true },
+        arguments: arguments_,
       },
     },
     invoke,
@@ -30,7 +39,7 @@ it("rejects tool-supplied approval flags before invoking apply", async () => {
   expect(invoke).not.toHaveBeenCalled();
 });
 
-it("requires individual approval for deletions, skips and shared-profile writes", () => {
+it("requires individual approval for deletions and skips", () => {
   const item: PlanItem = {
     dest: "a.md",
     action: "CONFLICT",
@@ -40,12 +49,7 @@ it("requires individual approval for deletions, skips and shared-profile writes"
   };
   const merged = { dest: item.dest, choice: "merged" as const };
   expect(needsApproval({ massDeletion: false, items: [item] }, [merged])).toBe(false);
-  for (const decision of [
-    { ...merged, target: "origin" as const },
-    { ...merged, choice: "skip" as const },
-  ]) {
-    expect(needsApproval({ massDeletion: false, items: [item] }, [decision])).toBe(true);
-  }
+  expect(needsApproval({ massDeletion: false, items: [item] }, [{ ...merged, choice: "skip" }])).toBe(true);
   expect(needsApproval({ massDeletion: false, items: [{ ...item, action: "DELETE_IN_REPO" }] }, [])).toBe(
     true,
   );

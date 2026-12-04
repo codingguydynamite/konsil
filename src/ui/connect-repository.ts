@@ -1,8 +1,10 @@
 import * as vscode from "vscode";
 import { Blocked, withLock } from "../core/profile-ops";
+import { GitError } from "../core/types";
 import { isBranchName, listRemoteBranches } from "../git/branches";
-import { runGit, validateRemoteUrl } from "../git/git";
+import { validateRemoteUrl } from "../git/git";
 import { PrivateRepo, type GitIdentity } from "../git/private-repo";
+import { readGitIdentity } from "../git/private-repo-ops";
 import { type Services } from "./services";
 
 interface Connection {
@@ -43,7 +45,7 @@ async function selectBranch(remote: string, configured: string): Promise<{branch
 
   const branch=await ui.showInputBox({
     title,
-    prompt: branches.length ? "Enter an existing branch name" : "Name the first branch to initialize in this empty repository",
+    prompt: branches.length ? "Enter an existing branch name" : "Private AI will create and push the first commit on this branch",
     value: configured,
     validateInput: async (value) => {
       if (!(await isBranchName(value))) return "Enter a valid Git branch name";
@@ -53,17 +55,12 @@ async function selectBranch(remote: string, configured: string): Promise<{branch
   return branch ? {branch, existing:branches.length>0} : undefined;
 }
 
-async function existingIdentity(s: Services): Promise<boolean> {
-  const cwd = await s.repo.isCloned() ? s.repo.repoDir : s.storage;
-  const result = await runGit(["config", "--get-regexp", "^user\\.(name|email)$"], { cwd });
-  return result.code === 0;
-}
-
-async function askIdentity(): Promise<GitIdentity | undefined> {
-  const name = await ui.showInputBox({ prompt: "Git author name for the private clone" });
+async function completeIdentity(cwd: string): Promise<GitIdentity | undefined> {
+  const current = await readGitIdentity(cwd);
+  const name = current.name || (await ui.showInputBox({ prompt: "Git author name for the private clone" }))?.trim();
   if (!name) return;
-  const email = await ui.showInputBox({ prompt: "Git author email for the private clone" });
-  return email ? { name, email } : undefined;
+  const email = current.email || (await ui.showInputBox({ prompt: "Git author email for the private clone" }))?.trim();
+  if (email) return { name, email };
 }
 
 export async function connectRepository(s: Services): Promise<void> {
@@ -102,14 +99,18 @@ export async function connectRepository(s: Services): Promise<void> {
       return;
     }
 
-    let identity: GitIdentity | undefined;
-    if (!(await existingIdentity(s))) {
-      identity = await askIdentity();
-      if (!identity) return;
-    }
+    const identity = await completeIdentity(cloned ? s.repo.repoDir : s.storage);
+    if (!identity) return;
     const repo = new PrivateRepo(s.repo.repoDir, branch);
-    progress.report({message: cloned ? "Configuring existing clone" : "Cloning and configuring the selected branch"});
-    await repo.connect(remote, identity, selection.existing);
+    const message = selection.existing ? "Cloning and configuring the selected branch" : "Initializing the selected branch";
+    progress.report({ message: cloned ? "Configuring existing clone" : message });
+    try {
+      await repo.connect(remote, identity, selection.existing);
+    } catch (error) {
+      if (!(error instanceof GitError)) throw error;
+      void ui.showWarningMessage(error.message);
+      return;
+    }
     progress.report({message:"Saving connection settings"});
     const config = vscode.workspace.getConfiguration("privateAiConfig");
     await config.update("defaultBranch", branch, vscode.ConfigurationTarget.Global);

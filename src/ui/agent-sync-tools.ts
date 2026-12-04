@@ -1,11 +1,11 @@
-import { workspace, readInput, applyInput, describePlan, needsApproval } from "../agent/tools";
+import { workspace, readInput, applyInput, describePlan, reviewAgentPlan } from "../agent/tools";
 import * as vscode from "vscode";
 import { z } from "zod";
 import { validateDestPath } from "../core/paths";
 import { PendingResolutionError } from "../core/pending";
 import { UnsavedWorkspaceFile } from "../core/sync-engine";
 import { PathError, type Project } from "../core/types";
-import { AgentDecisionError, conflictDetails, prepareDecisions, syncPlanId } from "./agent-sync-plan";
+import { AgentDecisionError, conflictDetails, syncPlanId } from "../agent/sync-plan";
 import { languageModelToolHost } from "./language-model-api";
 import { choiceLabel } from "./review-model";
 import { services, type Services } from "./services";
@@ -110,35 +110,20 @@ async function apply(target: Target, input: z.infer<typeof applyInput>, token: v
           needsNewPlan = true;
           return;
         }
-        const proposed = new Map(input.decisions.map(({ dest, choice }) => [dest, choice]));
-        const changes = plan.items.filter(({ action }) => action !== "NONE");
-        const pendingConflicts = changes.filter(({ action, dest }) => {
-          const choice = proposed.get(dest);
-          return action === "CONFLICT" && (choice === undefined || choice === "skip");
-        }).map(({ dest }) => dest);
-        const partial = pendingConflicts.length > 0;
-        if (partial && !input.allowPartial) {
-          blockedConflicts = pendingConflicts;
+        const review = reviewAgentPlan(plan, conflicts, input);
+        if (review.status === "conflicts-pending") {
+          blockedConflicts = review.conflicts;
           return;
         }
-
-        const decisions = prepareDecisions(plan, conflicts, project.profileId, input.decisions);
-        const changeCount = changes.filter(({ dest }) => proposed.get(dest) !== "skip").length;
-        if (partial && changeCount === 0) {
-          blockedConflicts = pendingConflicts;
-          return;
-        }
-        const canAutoApply = !needsApproval(plan, decisions);
-        const config = canAutoApply ? vscode.workspace.getConfiguration("privateAiConfig") : undefined;
+        const { changes, changeCount, decisions, partial } = review;
+        const config = !review.requiresApproval ? vscode.workspace.getConfiguration("privateAiConfig") : undefined;
         if (changeCount > 0 && !approved && !config?.get<boolean>(autoApplySetting)) {
           const byPath = new Map(decisions.map((decision) => [decision.dest, decision]));
           const details = changes.flatMap((item) => {
             const decision = byPath.get(item.dest);
             if (!decision) return [];
             const label = decision.mergedContent ? "Use the agent’s merge" : choiceLabel(item, decision.choice);
-            const profile = decision.target === "origin" ? item.origin
-              : decision.target === "override" ? project.profileId : undefined;
-            return [item.dest + " — " + label + (profile ? " (" + profile + ")" : "")];
+            return [item.dest + " - " + label];
           });
           const button = partial ? "Sync remaining changes" : "Apply and sync";
           const question = partial ? "Leave these conflicts pending and sync the remaining Private AI changes?"

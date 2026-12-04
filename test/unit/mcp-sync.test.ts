@@ -37,6 +37,11 @@ it("resolves a text conflict headlessly, revalidates the plan and backs up befor
   const plan=async()=>z.object({planId:z.string()}).parse(await runTool(storage,id,"planSync",{})).planId;
   const first=await plan();
   expect(ff).toHaveBeenCalledWith(true);
+  for (const decisions of [[], [{dest, choice:"skip"}]]) {
+    expect(await runTool(storage,id,"applySync",{planId:first,decisions})).toMatchObject({
+      status:"conflicts-pending", conflicts:[dest],
+    });
+  }
   expect(await runTool(storage,id,"readConflict",{planId:first,hunk:1,dest})).toMatchObject({status:"conflict",local:"mine\n",remote:"theirs\n"});
   expect(await runTool(storage,id,"applySync",{planId:first,decisions:[{dest,choice:"theirs"}]})).toMatchObject({status:"approval-required"});
   expect(push).not.toHaveBeenCalled();

@@ -1,16 +1,16 @@
-// Git runner (SPEC §10.1). No `vscode` import — this file must stay portable.
+// Git runner. No `vscode` import — this file must stay portable.
 // Hard rule 9: git is always started with spawn and an argument array, never a shell string.
 // Hard rule 7: errors and logs never carry stderr, URLs with credentials, or API keys.
 
 import { spawn } from "node:child_process";
 import { GitError } from "../core/types";
 
-/** Default per-command timeout (SPEC §10.1); clone/fetch call sites pass 300 s. */
+/** Default per-command timeout; clone/fetch call sites pass 300 s. */
 export const DEFAULT_TIMEOUT_MS = 60_000;
 
 export interface RunGitOptions {
   cwd?: string;
-  /** Timeout in milliseconds. Defaults to 60 s (SPEC §10.1). */
+  /** Timeout in milliseconds. Defaults to 60 s. */
   timeoutMs?: number;
 }
 
@@ -43,8 +43,8 @@ export function runGit(args: string[], opts: RunGitOptions = {}): Promise<GitRes
       return;
     }
 
-    let stdout = "";
-    let stderr = "";
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
     let settled = false;
 
     const settle = (fn: () => void): void => {
@@ -72,23 +72,23 @@ export function runGit(args: string[], opts: RunGitOptions = {}): Promise<GitRes
     }, timeoutMs);
 
     child.stdout?.on("data", (d: Buffer) => {
-      stdout += d.toString("utf8");
+      stdout.push(d);
     });
     child.stderr?.on("data", (d: Buffer) => {
-      stderr += d.toString("utf8");
+      stderr.push(d);
     });
     child.on("error", () => {
       // ENOENT (or the same failure on Windows) means the binary is missing.
       settle(() => reject(new GitError("not-installed", "", "git binary not found")));
     });
     child.on("close", (code) => {
-      settle(() => resolve({ stdout, stderr, code: code ?? -1 }));
+      settle(() => resolve({ stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), code: code ?? -1 }));
     });
   });
 }
 
 /**
- * Validates a remote URL (SPEC §10.1): non-empty, does not start with '-',
+ * Validates a remote URL: non-empty, does not start with '-',
  * no whitespace, no `user:password@` part. Accepted forms: `ssh://`, `https://`,
  * `git@host:path`, absolute local paths and `file://`. Returns the url when valid;
  * throws `GitError` (kind 'failed') otherwise.

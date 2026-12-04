@@ -55,7 +55,7 @@ If sync stops because the extension's private Git clone has uncommitted changes,
 
 **Auto Sync** is on by default. After the first successful sync, it can pull incoming additions and updates and publish saved local additions and updates in the same run. Changed paths must already be ignored by the project repository. Use **Sync** to review conflicts, merges, deletions, or warnings, and save any open edits to affected files before syncing.
 
-Your private branch has its own Git history. If a change to `AGENTS.md` depends on a feature branch in the project repository, time your private **Sync** for when teammates are ready to use those instructions.
+Your private branch has its own Git history. Private AI prefixes its commits with `pai:` when it initializes a repository, creates a profile, or publishes changes. If a change to `AGENTS.md` depends on a feature branch in the project repository, time your private **Sync** for when teammates are ready to use those instructions.
 
 ## Sync with an AI agent
 

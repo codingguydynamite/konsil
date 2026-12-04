@@ -22,7 +22,7 @@ afterEach(async () => {
  * Creates a fresh temp directory and arranges for it to be removed after the
  * current test finishes. Each call gets its own unique directory.
  */
-export async function tempDir(prefix = "pacm-test-"): Promise<string> {
+export async function tempDir(prefix = "pai-test-"): Promise<string> {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), prefix));
   pending.push(dir);
   return dir;

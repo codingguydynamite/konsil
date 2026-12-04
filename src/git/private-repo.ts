@@ -156,9 +156,9 @@ export class PrivateRepo {
     return fetchAndFastForward(this, alreadyFetched);
   }
 
-  /** Add + commit the given repo paths; null when nothing to commit. */
-  commitPaths(paths: string[], message: string): Promise<string | null> {
-    return commitPaths(this, paths, message);
+  /** Add and commit the given repo paths with a prefixed subject. */
+  commitPaths(paths: string[], subject: string): Promise<string | null> {
+    return commitPaths(this, paths, subject);
   }
 
   /** Push the branch; `ok`, `rejected` or `error`. */

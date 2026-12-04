@@ -82,7 +82,7 @@ it("connects an empty repository with a partial Git identity and publishes the p
   expect(ui.warn).not.toHaveBeenCalled();
   expect(await repo.preflight(remote)).toBeUndefined();
   expect(await git(["show", "-s", "--format=%an <%ae>", branch], bare)).toBe("Existing Author <developer@example.invalid>");
-  expect(await git(["ls-tree", "--name-only", branch], bare)).toBe(".gitattributes\npacm.json");
+  expect(await git(["ls-tree", "--name-only", branch], bare)).toBe(".gitattributes\nprivate-ai.json");
   expect(ui.update).toHaveBeenCalledWith("defaultBranch", branch, 1);
   expect(ui.update).toHaveBeenCalledWith("repositoryUrl", remote, 1);
 
@@ -92,7 +92,7 @@ it("connects an empty repository with a partial Git identity and publishes the p
   const linked = await linkProject(storage, state, repo, pathToFileURL(workspace).href, "project", remote);
   expect(linked.profileId).toBe("project");
   expect(await git(["show", `${branch}:profiles/project/profile.json`], bare)).toContain("Team instructions");
-  expect(await readFile(join(repo.repoDir, "pacm.json"), "utf8")).toBe('{"version": 1}\n');
+  expect(await readFile(join(repo.repoDir, "private-ai.json"), "utf8")).toBe('{"version": 1}\n');
 
   const dest = "AGENTS.md";
   await writeFile(join(workspace, dest), "Team instructions\n");
@@ -100,6 +100,11 @@ it("connects an empty repository with a partial Git identity and publishes the p
     { review: async () => [] }, () => false);
   expect(await engine.sync(linked, "sync")).toMatchObject({ status: "synced" });
   expect(await git(["show", `${branch}:profiles/project/files/${dest}`], bare)).toBe("Team instructions");
+  expect(await git(["log", "--reverse", "--format=%s", branch], bare)).toBe([
+    "pai: initialize repository",
+    "pai: create profile project",
+    "pai: sync project (1 file)",
+  ].join("\n"));
 }, 20_000);
 
 it("reports a rejected first push and lets the user reconnect after gaining write access", async () => {

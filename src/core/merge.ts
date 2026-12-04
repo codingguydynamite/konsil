@@ -43,7 +43,7 @@ export async function mergeText(local: string, base: string, remote: string) {
     base: base.replace(/\r\n?/g, "\n"),
     remote: remote.replace(/\r\n?/g, "\n"),
   };
-  const dir = await fs.mkdtemp(join(tmpdir(),"pacm-merge-"));
+  const dir = await fs.mkdtemp(join(tmpdir(),"pai-merge-"));
   try {
     for (const [name,text] of Object.entries(contents)) {
       await fs.writeFile(join(dir,name),text,{mode:0o600});

@@ -97,7 +97,7 @@ export async function applyIgnore(root:string,target:"none"|"exclude"|"gitignore
     if(current===undefined ? previous!==undefined : !previous || !Buffer.from(current).equals(previous))throw new Error("Ignore file changed during confirmation");
   }
   if(previous){
-    const dir=backupDir??await fs.mkdtemp(join(tmpdir(),"pacm-ignore-backup-"));
+    const dir=backupDir??await fs.mkdtemp(join(tmpdir(),"pai-ignore-backup-"));
     await fs.mkdir(dir,{recursive:true});
     await fs.writeFile(join(dir,randomUUID()+".bak"),previous,{flag:"wx",mode:0o600});
   }

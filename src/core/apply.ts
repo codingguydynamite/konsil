@@ -23,7 +23,7 @@ export async function applyToWorkspace(root: string,ops: WorkspaceOp[],ctx: Appl
       const target = await resolveInside(root,op.dest);
       await backupFile(ctx.projectBackupDir,ctx.runId,root,op.dest);
       if (op.write !== undefined) {
-        const temporary = await resolveInside(root,op.dest+".pacm-tmp-"+ctx.runId);
+        const temporary = await resolveInside(root,op.dest+".pai-tmp-"+ctx.runId);
         await fs.mkdir(dirname(target),{recursive:true});
         const handle = await fs.open(temporary,"wx",0o600);
         try {

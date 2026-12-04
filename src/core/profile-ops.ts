@@ -20,7 +20,7 @@ export async function createProfileAndPush(storage:string,repo:PrivateRepo,remot
     for(let attempt=0;attempt<2;attempt++){
       const tip=await repo.fetchAndFastForward(attempt === 0);if(typeof tip!=="string")throw new Blocked(tip.reason);
       const paths=await writeNewProfile(repo.repoDir,id,description);
-      const commit=await repo.commitPaths(paths,"pacm: create profile "+id);
+      const commit=await repo.commitPaths(paths,`create profile ${id}`);
       if(!commit)throw new Error("Profile was not committed");
       let result;try{result=await repo.push();}catch{result="error";}
       if(result==="ok")return;

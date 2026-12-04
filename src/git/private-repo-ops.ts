@@ -16,6 +16,7 @@ import type { GitIdentity, PrivateRepo } from "./private-repo";
 export type BlockedResult = Extract<SyncResult, { status: "blocked" }>;
 
 const LONG_TIMEOUT_MS = 300_000;
+const COMMIT_PREFIX = "pai: ";
 
 /** The local config settings every clone gets. */
 export async function applyCloneSetup(
@@ -58,13 +59,14 @@ async function setConfig(cwd: string, key: string, value: string): Promise<void>
 
 /** Creates the first commit and returns whether the push succeeded. */
 export async function initializeEmptyRemote(repo: PrivateRepo): Promise<boolean> {
-  await fsp.writeFile(path.join(repo.repoDir, "pacm.json"), '{"version": 1}\n', { flag: "wx" });
+  const marker = "private-ai.json";
+  await fsp.writeFile(path.join(repo.repoDir, marker), '{"version": 1}\n', { flag: "wx" });
   await fsp.writeFile(path.join(repo.repoDir, ".gitattributes"), "* -text\n", { flag: "wx" });
-  const add = await runGit(["add", "--", "pacm.json", ".gitattributes"], {
+  const add = await runGit(["add", "--", marker, ".gitattributes"], {
     cwd: repo.repoDir,
   });
   if (add.code !== 0) fail("Could not stage the files for the first commit.");
-  const commit = await runGit(["commit", "-m", "pacm: initialize repository"], {
+  const commit = await runGit(["commit", "-m", `${COMMIT_PREFIX}initialize repository`], {
     cwd: repo.repoDir,
   });
   if (commit.code !== 0) fail("Could not create the first commit. Check your Git author settings and commit hooks.");
@@ -104,13 +106,13 @@ export async function fetchAndFastForward(
 }
 
 /**
- * `git add -A -- <paths>` then `git commit -m <message>`;
+ * `git add -A -- <paths>` then commit with a prefixed subject;
  * returns the new commit id, or null when nothing was staged for those paths.
  */
 export async function commitPaths(
   repo: PrivateRepo,
   paths: string[],
-  message: string
+  subject: string
 ): Promise<string | null> {
   if (paths.length === 0) return null;
   const add = await runGit(["add", "-A", "--", ...paths], { cwd: repo.repoDir });
@@ -119,7 +121,7 @@ export async function commitPaths(
     cwd: repo.repoDir,
   });
   if (staged.code === 0) return null; // nothing changed among the given paths
-  const commit = await runGit(["commit", "-m", message], { cwd: repo.repoDir });
+  const commit = await runGit(["commit", "-m", COMMIT_PREFIX + subject], { cwd: repo.repoDir });
   if (commit.code !== 0) fail("git commit failed");
   const head = await runGit(["rev-parse", "HEAD"], { cwd: repo.repoDir });
   if (head.code !== 0) fail("git rev-parse failed");

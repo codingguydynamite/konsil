@@ -92,9 +92,21 @@ export async function command(name:typeof handledCommands[number],s:Services){
      });
    }else{
      const p=(await state.listProjects()).find(p=>p.workspaceUri===uri);if(!p)throw new Blocked("not-linked");
-     const answer=await ui.showWarningMessage("Unlink this project? Workspace files stay in place.",{modal:true},"Keep ignore block","Remove ignore block");
-     if(!answer)return;
-     await unlinkProject(storage,state,p,async()=>{if(answer==="Remove ignore block")await applyIgnore(f.uri.fsPath,settings.ignoreTarget,[],join(storage,"backups",p.id,randomUUID()));});
+     const keepIgnored = "Keep Ignored by Git";
+     const allowTracking = "Allow Git to Track";
+     const managesIgnoreRules = settings.ignoreTarget !== "none";
+     const buttons = managesIgnoreRules ? [keepIgnored, allowTracking] : ["Unlink Project"];
+     const detail = managesIgnoreRules
+       ? `${keepIgnored} keeps the rules Private AI added. ${allowTracking} removes those rules, so your AI files may appear in Source Control and can be added to future commits.`
+       : "Your Git ignore rules stay as they are.";
+     const answer = await ui.showWarningMessage("Unlink this project from Private AI?", {
+       modal: true,
+       detail: `All your files stay in place. Private AI stops syncing this folder.\n\n${detail}`,
+     }, ...buttons);
+     if (!answer) return;
+     await unlinkProject(storage, state, p, answer === allowTracking ? async () => {
+       await applyIgnore(f.uri.fsPath, settings.ignoreTarget, [], join(storage, "backups", p.id, randomUUID()));
+     } : undefined);
    }
    return;
  }

@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { randomUUID } from "node:crypto";
 
+const scheme = "private-ai";
 const documents = new Map<string, { text: string; retain: boolean }>();
 let changes: vscode.EventEmitter<vscode.Uri> | undefined;
 
@@ -9,7 +10,7 @@ export function installDocuments(context: vscode.ExtensionContext): void {
   changes = change;
   context.subscriptions.push(
     change,
-    vscode.workspace.registerTextDocumentContentProvider("pacm", {
+    vscode.workspace.registerTextDocumentContentProvider(scheme, {
       onDidChange: change.event,
       provideTextDocumentContent: (uri) => documents.get(uri.toString())?.text ?? "",
     }),
@@ -21,7 +22,7 @@ export function installDocuments(context: vscode.ExtensionContext): void {
 }
 
 export function document(name: string, text: string, retain = false): vscode.Uri {
-  const uri = vscode.Uri.from({ scheme: "pacm", path: "/" + randomUUID() + "/" + name });
+  const uri = vscode.Uri.from({ scheme, path: "/" + randomUUID() + "/" + name });
   documents.set(uri.toString(), { text, retain });
   return uri;
 }

@@ -31,7 +31,8 @@ export async function publish(repo:PrivateRepo,state:StateStore,project:Project,
     const actual=await readIfExists(w.target);
     if((actual && contentHash(actual))!==(w.bytes && contentHash(w.bytes)))throw new Error("Clone write verification failed");
   }
-  const commit=await repo.commitPaths(writes.map(w=>w.repoPath),"pacm: sync "+project.profileId+" ("+writes.length+" files)");
+  const fileLabel=writes.length===1?"file":"files";
+  const commit=await repo.commitPaths(writes.map(w=>w.repoPath),`sync ${project.profileId} (${writes.length} ${fileLabel})`);
   if(!commit)return "empty";
   if(isCurrent?.()===false){
     return await repo.undoRunCommit(tip,commit) ?? {status:"cancelled",skipped:[...skipped]};

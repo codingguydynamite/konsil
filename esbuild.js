@@ -7,7 +7,7 @@ const esbuild = require("esbuild");
 
 /** @type {import('esbuild').BuildOptions} */
 const options = {
-  entryPoints: {extension:"src/extension.ts",mcp:"src/mcp/main.ts"},
+  entryPoints: {extension:"src/extension.ts",mcp:"src/mcp/main.ts",uninstall:"src/uninstall/main.ts"},
   bundle: true,
   platform: "node",
   format: "cjs",

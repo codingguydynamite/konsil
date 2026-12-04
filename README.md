@@ -106,6 +106,12 @@ Search for `privateAiConfig` in VS Code User Settings. Each setting below uses t
 | `backupRetention` | Number of backup runs kept per linked project. Defaults to `10`. |
 | `sync.maxRetries` | Maximum sync attempts when the private branch moves during a push. Defaults to `3`. |
 
+## Uninstall
+
+Uninstall **Private AI** in VS Code and restart VS Code to complete the removal. Cleanup removes the local private clone, project links, sync history, backups, and MCP runtime. It also removes `privateAiConfig.*` entries from the user settings files of VS Code profiles where Private AI was activated. Extension updates retain this data.
+
+Your workspace files, Git ignore rules, and private remote repository stay in place. External MCP registrations added in Claude Code, Codex, or another client can be removed in that client.
+
 ## What’s next?
 
 - Smoother setup and conflict review with fewer interruptions.

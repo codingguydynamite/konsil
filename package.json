@@ -2,7 +2,7 @@
   "name": "private-ai",
   "displayName": "Private AI",
   "description": "Syncs coding-agent skills, instructions, and settings through a private Git repository.",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "publisher": "codingguydynamite",
   "license": "MIT",
   "repository": {
@@ -368,6 +368,7 @@
     "check": "npm run typecheck && npm run lint && npm run test",
     "build": "node esbuild.js",
     "vscode:prepublish": "npm run build",
+    "vscode:uninstall": "node ./dist/uninstall.js",
     "package": "vsce package --no-dependencies --githubBranch main"
   },
   "dependencies": {

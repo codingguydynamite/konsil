@@ -12,6 +12,8 @@ import { syncCommand } from "./ui/sync-command";
 import { validateDestPath } from "./core/paths";
 import { maintainMcpAccess } from "./ui/mcp-runtime";
 import { installAgentSyncTools } from "./ui/agent-sync-tools";
+import { trackUninstallStorage } from "./uninstall/cleanup";
+import { migrateRememberedConnection } from "./ui/connect-repository";
 
 const treeChangingCommands = new Set([
   "connectRepository", "disconnectRepository", "createProfile", "linkProject", "unlinkProject", "sync", "pull",
@@ -26,11 +28,21 @@ function fileArguments(args: unknown[]): [string?, string?] {
 }
 
 export function activate(ctx: v.ExtensionContext) {
+  const log = v.window.createOutputChannel("Private AI");
+  ctx.subscriptions.push(log);
+  const uninstallReady = ctx.globalStorageUri && ctx.extensionMode === v.ExtensionMode.Production
+    ? trackUninstallStorage(ctx.extensionPath, ctx.globalStorageUri.fsPath)
+      .then(() => migrateRememberedConnection(ctx))
+      .catch(() => { log.appendLine("Could not prepare Private AI uninstall cleanup."); })
+    : undefined;
   let running = false;
   async function runExclusive<T>(work: () => Promise<T>): Promise<T | undefined> {
     if (running) return;
     running = true;
-    try { return await work(); } finally { running = false; }
+    try {
+      if (uninstallReady) await uninstallReady;
+      return await work();
+    } finally { running = false; }
   }
 
   maintainMcpAccess(ctx);
@@ -39,8 +51,6 @@ export function activate(ctx: v.ExtensionContext) {
   const refreshTree = installTree(ctx);
   installGitSync(ctx, refreshTree, runExclusive);
   installAgentSyncTools(ctx, runExclusive, () => { void refreshTree(); });
-  const log = v.window.createOutputChannel("Private AI");
-  ctx.subscriptions.push(log);
   for (const name of [...handledCommands, "refresh", "reviewConflict", "bringBackIntoSync"] as const) {
     ctx.subscriptions.push(v.commands.registerCommand("privateAiConfig." + name, (...args: unknown[]) => runExclusive(async () => {
       const s = services(ctx);

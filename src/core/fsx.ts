@@ -21,7 +21,7 @@ export async function readIfExists(p: string): Promise<Uint8Array | undefined> {
  * directories are created on demand. The temp file is removed on failure so
  * partial writes never leave stray files behind.
  */
-export async function atomicWrite(p: string, bytes: Uint8Array | string): Promise<void> {
+export async function atomicWrite(p: string, bytes: Uint8Array | string, mode?: number): Promise<void> {
   const abs = path.resolve(p);
   const dir = path.dirname(abs);
   await fsp.mkdir(dir, { recursive: true });
@@ -30,7 +30,7 @@ export async function atomicWrite(p: string, bytes: Uint8Array | string): Promis
     `.${path.basename(abs)}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`
   );
   try {
-    const fh = await fsp.open(tmp, "w");
+    const fh = await fsp.open(tmp, "w", mode);
     try {
       await fh.writeFile(bytes);
       await fh.datasync();

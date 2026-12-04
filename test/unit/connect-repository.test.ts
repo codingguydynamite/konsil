@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ExtensionContext, InputBoxOptions } from "vscode";
 import { afterEach, expect, it, vi } from "vitest";
-import { createProfileAndPush, linkProject } from "../../src/core/profile-ops";
+import { createProfileAndPush, linkProject, unlinkProject } from "../../src/core/profile-ops";
 import { StateStore } from "../../src/core/state";
 import { SyncEngine } from "../../src/core/sync-engine";
 import { runGit } from "../../src/git/git";
@@ -125,4 +125,50 @@ it("reports a rejected first push and lets the user reconnect after gaining writ
 
   expect(await repo.preflight(remote)).toBeUndefined();
   expect(await git(["rev-list", "--count", branch], bare)).toBe("1");
+}, 20_000);
+
+it.each([
+  { change: "unchanged", action: "UPDATE_REPO" },
+  { change: "compatible", action: "MERGED" },
+  { change: "overlapping", action: "CONFLICT" },
+])("reuses the last synced file when relinking with $change remote content", async ({ change, action }) => {
+  const { root, storage, bare, remote, branch, repo, state, services } = await emptyRepository();
+  await connectRepository(services);
+  const profile = "project";
+  await createProfileAndPush(storage, repo, remote, profile, "");
+  const workspace = join(root, "workspace");
+  await mkdir(workspace);
+  const workspaceUri = pathToFileURL(workspace).href;
+  const linked = await linkProject(storage, state, repo, workspaceUri, profile, remote);
+  const dest = "AGENTS.md";
+  const repoPath = `profiles/${profile}/files/${dest}`;
+  const localFile = join(workspace, dest);
+  const engine = new SyncEngine(state, repo, { remote, storage, patterns: [dest], excludes: [] },
+    { review: async () => [] }, () => false);
+
+  await writeFile(localFile, "Original heading\n\nTeam instructions\n");
+  expect(await engine.sync(linked, "sync")).toMatchObject({ status: "synced" });
+  await unlinkProject(storage, state, linked, { source: async () => ({ remote, branch }) });
+  expect(await state.listProjects()).toEqual([]);
+  await writeFile(localFile, "Original heading\n\nTeam instructions\nAdd tests.\n");
+  if (change !== "unchanged") {
+    const incoming = change === "compatible"
+      ? "Updated heading\n\nTeam instructions\n"
+      : "Original heading\n\nTeam instructions\nRun lint.\n";
+    await writeFile(join(repo.repoDir, repoPath), incoming);
+    expect(await repo.commitPaths([repoPath], "colleague update")).toBeTruthy();
+    expect(await repo.push()).toBe("ok");
+  }
+
+  const relinked = await linkProject(storage, state, repo, workspaceUri, profile, remote);
+  const inspection = await engine.inspect(relinked);
+  expect(inspection).toMatchObject({ status: "ready", plan: { items: [{ dest, action }] } });
+  if (action === "CONFLICT") {
+    expect(inspection).toMatchObject({ conflicts: [{ dest, kind: "content" }] });
+    return;
+  }
+  expect(await engine.sync(relinked, "sync")).toMatchObject({ status: "synced" });
+  const expected = `${change === "compatible" ? "Updated" : "Original"} heading\n\nTeam instructions\nAdd tests.`;
+  expect(await git(["show", `${branch}:${repoPath}`], bare)).toBe(expected);
+  expect(await readFile(localFile, "utf8")).toBe(expected + "\n");
 }, 20_000);

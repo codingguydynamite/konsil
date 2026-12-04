@@ -7,8 +7,12 @@ import { promisify } from "node:util";
 import { installMcpRuntime } from "./mcp-runtime";
 import { atomicWrite, removeIfExists } from "../core/fsx";
 import { withLock } from "../core/profile-ops";
-import { accessPath, accessSchema, settingsPath } from "../mcp/access";
+import { accessPath, accessSchema, loadAccess, settingsPath } from "../mcp/access";
+import { supportsCopilotMcp } from "./copilot-mcp";
 import { folder, type Services } from "./services";
+import { quoteShellArgument } from "./shell-arguments";
+
+const claudeRegistrationArgs = ["mcp", "add", "--transport", "stdio", "--scope", "local", "private-ai", "--", "node"];
 
 async function claudeExecutable(): Promise<string> {
   const extension = v.extensions.getExtension("anthropic.claude-code");
@@ -35,11 +39,17 @@ export async function configureMcp(s: Services) {
     return;
   }
   const path = await accessPath(s.storage, project.id);
+  const copilot = "Connect GitHub Copilot";
   const claude = "Connect Claude Code";
+  const claudeCommand = "Copy Claude Code MCP command";
+  const claudeDesktop = "Copy Claude Desktop MCP configuration";
   const launch = "Start Codex with Private AI";
   const codex = "Copy Codex MCP configuration";
   const copy = "Copy settings for another MCP client";
-  const action = await v.window.showQuickPick([claude, launch, codex, copy, "Disconnect external agents"], {
+  const action = await v.window.showQuickPick([
+    ...(supportsCopilotMcp() ? [copilot] : []),
+    claude, claudeCommand, claudeDesktop, launch, codex, copy, "Disconnect external agents",
+  ], {
     title: "Connect an external agent to " + project.profileId,
     placeHolder:
       "Connecting allows conflict text to reach the agent and its provider, and authorizes full syncs and pushes.",
@@ -50,6 +60,15 @@ export async function configureMcp(s: Services) {
     void v.window.showInformationMessage("External sync access revoked for this project.");
     return;
   }
+  if (action === copilot && await v.window.showWarningMessage(
+    "Connect GitHub Copilot to this Private AI project?",
+    { modal: true, detail: "Copilot and its model provider may receive conflict text. Copilot can apply eligible full syncs and push changes to the private branch." },
+    "Connect",
+  ) !== "Connect") return;
+  const shell = action === claudeCommand
+    ? await v.window.showQuickPick(["PowerShell", "Bash / Zsh"], { title: "Choose your terminal shell" })
+    : undefined;
+  if (action === claudeCommand && !shell) return;
   const cli = action === launch ? await v.window.withProgress({
     location: v.ProgressLocation.Notification, title: "Locating Codex CLI"
   }, () => resolveCodex(v.extensions.getExtension("openai.chatgpt")?.extensionPath)) : undefined;
@@ -66,11 +85,12 @@ export async function configureMcp(s: Services) {
   });
   const server = await installMcpRuntime(s.ctx);
   const args = [server, s.storage, project.id];
+  let clipboardText: string | undefined;
   if (action === claude) {
     try {
       await promisify(execFile)(
         await claudeExecutable(),
-        ["mcp", "add", "--transport", "stdio", "--scope", "local", "private-ai", "--", "node", ...args],
+        [...claudeRegistrationArgs, ...args],
         { cwd: f.uri.fsPath, timeout: 15000, windowsHide: true },
       );
     } catch {
@@ -79,14 +99,20 @@ export async function configureMcp(s: Services) {
       );
       return;
     }
-  } else if (action !== launch) {
-    const config =
+  } else if (shell) {
+    const quotedArgs = args.map((arg) => quoteShellArgument(arg, shell === "PowerShell" ? "powershell" : "posix"));
+    clipboardText = ["claude", ...claudeRegistrationArgs, ...quotedArgs].join(" ");
+  } else if (action !== launch && action !== copilot) {
+    clipboardText =
       action === codex
         ? `[mcp_servers.private-ai]\ncommand = "node"\nargs = ${JSON.stringify(args)}\n`
         : JSON.stringify({ mcpServers: { "private-ai": { command: "node", args } } }, null, 2);
-    await v.env.clipboard.writeText(config);
   }
   await withLock(s.storage, async () => {
+    const previous = await loadAccess(s.storage, project.id).catch(() => undefined);
+    const keepCopilot = previous?.access.copilot && previous.access.settings.remote === access.settings.remote &&
+      previous.access.settings.branch === access.settings.branch;
+    if (action === copilot || keepCopilot) access.copilot = true;
     await atomicWrite(await settingsPath(s.storage, project.id), JSON.stringify(access.settings));
     await atomicWrite(path, JSON.stringify(access));
   });
@@ -97,9 +123,16 @@ export async function configureMcp(s: Services) {
     await v.tasks.executeTask(task);
     return;
   }
-  void v.window.showInformationMessage(
-    action === claude
-      ? "Claude Code connected. Restart its session to load the sync tools."
-      : "Private AI MCP launch settings copied.",
-  );
+  if (clipboardText) await v.env.clipboard.writeText(clipboardText);
+  let message = "Private AI MCP launch settings copied.";
+  if (action === copilot) {
+    message = "Private AI MCP is available to GitHub Copilot. Open Copilot Chat in this workspace and ask it to sync your AI files.";
+  } else if (action === claude) {
+    message = "Claude Code connected. Restart its session to load the sync tools.";
+  } else if (action === claudeCommand) {
+    message = "Command copied. Run it from the linked folder with the Claude CLI, then start a new Claude Code session.";
+  } else if (action === claudeDesktop) {
+    message = "Configuration copied. In Claude Desktop, go to Settings → Developer → Edit Config. Add private-ai to mcpServers, then restart Claude Desktop.";
+  }
+  void v.window.showInformationMessage(message);
 }

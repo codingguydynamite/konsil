@@ -6,9 +6,10 @@ import { dispatch } from "./protocol";
 import { runTool, requestPath, pendingRequest } from "./run-tool";
 
 async function main() {
-  const [storage, id, mode, requestId] = process.argv.slice(2);
+  const [storage, id, mode, requestId, approvalClient] = process.argv.slice(2);
   if (!storage || !isAbsolute(storage) || !/^[a-f0-9]{12}$/.test(id ?? "")) throw new Error();
   if (mode === "approve") {
+    if (approvalClient !== undefined && approvalClient !== "copilot") throw new Error();
     if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error();
     const request = pendingRequest.parse(JSON.parse(await readFile(await requestPath(storage, id), "utf8")));
     if (
@@ -18,9 +19,12 @@ async function main() {
       throw new Error();
     const terminal = createInterface({ input: process.stdin, output: process.stdout });
     try {
-      const result = await runTool(storage, id, "applySync", request.input, async (lines) => {
-        console.log(lines.join("\n").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, ""));
-        return (await terminal.question("Apply and publish these decisions? Type yes: ")) === "yes";
+      const result = await runTool(storage, id, "applySync", request.input, {
+        copilot: approvalClient === "copilot",
+        async approve(lines) {
+          console.log(lines.join("\n").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, ""));
+          return (await terminal.question("Apply and publish these decisions? Type yes: ")) === "yes";
+        },
       });
       console.log(JSON.stringify(result));
     } finally {
@@ -28,7 +32,8 @@ async function main() {
     }
     return;
   }
-  if (mode !== undefined) throw new Error();
+  if ((mode !== undefined && mode !== "copilot") || requestId !== undefined) throw new Error();
+  const copilot = mode === "copilot";
   const stream = createInterface({ input: process.stdin, crlfDelay: Infinity });
   for await (const line of stream) {
     let value: unknown;
@@ -40,7 +45,7 @@ async function main() {
       );
       continue;
     }
-    const reply = await dispatch(value, (name, args) => runTool(storage, id, name, args));
+    const reply = await dispatch(value, (name, args) => runTool(storage, id, name, args, { copilot }));
     if (reply) process.stdout.write(JSON.stringify(reply) + "\n");
   }
 }

@@ -1,6 +1,6 @@
 import {configureMcp} from "./mcp-setup";
 import {syncCommand} from "./sync-command";
-import {connectRepository,rememberDisconnectedSource} from "./connect-repository";
+import {connectRepository,rememberDisconnectedSource,rememberedConnection} from "./connect-repository";
 import * as v from "vscode";
 import * as fs from "node:fs/promises";
 import {join} from "node:path";
@@ -104,9 +104,12 @@ export async function command(name:typeof handledCommands[number],s:Services){
        detail: `All your files stay in place. Private AI stops syncing this folder.\n\n${detail}`,
      }, ...buttons);
      if (!answer) return;
-     await unlinkProject(storage, state, p, answer === allowTracking ? async () => {
-       await applyIgnore(f.uri.fsPath, settings.ignoreTarget, [], join(storage, "backups", p.id, randomUUID()));
-     } : undefined);
+     await unlinkProject(storage, state, p, {
+       source: async () => settings.remote ? settings : rememberedConnection(s),
+       cleanup: answer === allowTracking ? async () => {
+         await applyIgnore(f.uri.fsPath, settings.ignoreTarget, [], join(storage, "backups", p.id, randomUUID()));
+       } : undefined,
+     });
    }
    return;
  }

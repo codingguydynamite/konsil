@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import { acquireLock } from "./lock";
 import { readProfile,writeNewProfile } from "./profiles";
-import type { StateStore } from "./state";
+import type { RepositorySource, StateStore } from "./state";
 import type { PrivateRepo } from "../git/private-repo";
 import type { Project,BlockReason } from "./types";
 
@@ -42,14 +42,31 @@ export async function linkProject(storage:string,state:StateStore,repo:PrivateRe
     const id=state.projectIdFor(workspaceUri);
     if((await state.listProjects()).some(p=>p.id===id))throw new Error("Unlink this folder before linking another profile");
     const project={id,workspaceUri,profileId,linkedAt:new Date().toISOString()};
-    await state.writeBaseline({version:1,projectId:id,profileId,baseCommit:null,files:{}});
+    const previous = await state.readDetachedBaseline(project, { remote, branch: repo.branchName });
+    const canResume = previous?.baseCommit && await repo.hasCommitOnRemoteBranch(previous.baseCommit);
+    await state.writeBaseline(canResume ? previous : {version:1,projectId:id,profileId,baseCommit:null,files:{}});
     await state.saveProject(project);
     return project;
   });
 }
-export async function unlinkProject(storage:string,state:StateStore,project:Project,cleanup?:()=>Promise<void>){
+interface UnlinkOptions {
+  cleanup?: () => Promise<void>;
+  source: () => Promise<RepositorySource | undefined>;
+}
+
+export async function unlinkProject(storage: string, state: StateStore, project: Project, options: UnlinkOptions) {
   await withLock(storage,async()=>{
     if(state.projectIdFor(project.workspaceUri)!==project.id)throw new Error("Invalid project identity");
-    await cleanup?.();await state.removeProject(project.id);
+    const current = (await state.listProjects()).find(p => p.id === project.id);
+    if (current?.linkedAt !== project.linkedAt || current.profileId !== project.profileId || current.workspaceUri !== project.workspaceUri) {
+      throw new Blocked("not-linked");
+    }
+    const baseline = await state.readBaseline(project.id);
+    if (baseline.baseCommit && baseline.profileId === project.profileId) {
+      const source = await options.source();
+      if (source) await state.saveDetachedBaseline(baseline, source);
+    }
+    await options.cleanup?.();
+    await state.removeProject(project.id);
   });
 }

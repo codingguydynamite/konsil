@@ -156,6 +156,16 @@ export class PrivateRepo {
     return fetchAndFastForward(this, alreadyFetched);
   }
 
+  /** Checks whether a saved sync commit is in the history fetched by preflight. */
+  async hasCommitOnRemoteBranch(commit: string): Promise<boolean> {
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) return false;
+    const result = await runGit(
+      ["merge-base", "--is-ancestor", commit, `refs/remotes/origin/${this.branch}`],
+      { cwd: this.dir },
+    );
+    return result.code === 0;
+  }
+
   /** Add and commit the given repo paths with a prefixed subject. */
   commitPaths(paths: string[], subject: string): Promise<string | null> {
     return commitPaths(this, paths, subject);

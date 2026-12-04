@@ -23,9 +23,10 @@ export async function runTool(
   id: string,
   name: ToolName,
   raw: unknown,
-  approve?: (lines: string[]) => Promise<boolean>,
+  options: { copilot?: boolean; approve?: (lines: string[]) => Promise<boolean> } = {},
 ) {
-  const { access, state, project } = await loadAccess(storage, id);
+  const { copilot, approve } = options;
+  const { access, state, project } = await loadAccess(storage, id, copilot);
   const scope = JSON.stringify(access);
   const { root, settings } = access;
   const repo = new PrivateRepo(join(storage, "repo"), settings.branch);
@@ -49,7 +50,7 @@ export async function runTool(
     if (input.planId !== syncPlanId(scope, plan)) return { status: "stale-plan" };
     const conflict = conflicts.find((c) => c.dest === input.dest);
     if (!conflict) return { status: "not-a-conflict" };
-    if (JSON.stringify((await loadAccess(storage, id)).access) !== scope) return { status: "access-changed" };
+    if (JSON.stringify((await loadAccess(storage, id, copilot)).access) !== scope) return { status: "access-changed" };
     return conflictDetails(conflict, input.hunk, input.offset ?? 0);
   }
   const input = applyInput.parse(raw);
@@ -58,7 +59,7 @@ export async function runTool(
   const result = await engine({
     review: async (plan, conflicts) => {
       if (
-        JSON.stringify((await loadAccess(storage, id)).access) !== scope ||
+        JSON.stringify((await loadAccess(storage, id, copilot)).access) !== scope ||
         input.planId !== syncPlanId(scope, plan)
       ) {
         stop = { status: "stale-plan" };
@@ -85,7 +86,7 @@ export async function runTool(
             requestId,
             changes: lines,
             command: "node",
-            args: [process.argv[1], storage, id, "approve", requestId],
+            args: [process.argv[1], storage, id, "approve", requestId, ...(copilot ? ["copilot"] : [])],
             instruction: "Show the user this command and its arguments for their interactive terminal.",
           };
           return;
@@ -104,7 +105,7 @@ export async function runTool(
     return result;
   try {
     await withLock(storage, async () => {
-      if (JSON.stringify((await loadAccess(storage, id)).access) !== scope) throw new Error("Link changed");
+      if (JSON.stringify((await loadAccess(storage, id, copilot)).access) !== scope) throw new Error("Link changed");
       const prefix = await workspacePrefix(root);
       if (prefix === undefined) return;
       const entries = computeEntries(dests, settings.patterns, await listTracked(root), prefix);

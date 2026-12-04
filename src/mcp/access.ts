@@ -9,6 +9,7 @@ export const accessSchema = z.object({
   projectId: z.string().regex(/^[a-f0-9]{12}$/),
   linkedAt: z.string(),
   profile: z.string(),
+  copilot: z.literal(true).optional(),
   settings: z.object({
     remote: z.string().min(1),
     branch: z.string().min(1),
@@ -27,11 +28,12 @@ export function settingsPath(storage: string, id: string) {
   if (!/^[a-f0-9]{12}$/.test(id)) throw new Error("Invalid project");
   return resolveInside(storage, "mcp/" + id + "/settings.json");
 }
-export async function loadAccess(storage: string, id: string) {
+export async function loadAccess(storage: string, id: string, copilot = false) {
   const state = new StateStore(storage);
   const bytes = await readIfExists(await accessPath(storage, id));
   if (!bytes) throw new Error("Configure MCP access first");
   const access = accessSchema.parse(JSON.parse(Buffer.from(bytes).toString()));
+  if (copilot && !access.copilot) throw new Error("Connect GitHub Copilot for this project first");
   const current = await readIfExists(await settingsPath(storage, id));
   if (current) {
     const settings = accessSchema.shape.settings.parse(JSON.parse(Buffer.from(current).toString()));

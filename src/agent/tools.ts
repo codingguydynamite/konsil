@@ -2,15 +2,14 @@ import { z } from "zod";
 import type { SyncPlan, ConflictData, Decision } from "../core/types";
 import { agentChoices, prepareDecisions, syncPlanId } from "./sync-plan";
 
-export const workspace = z.object({ workspace: z.string().min(1).optional() });
 const planId = z.string().regex(/^[a-f0-9]{64}$/);
-export const readInput = workspace.extend({
+export const readInput = z.strictObject({
   planId,
   dest: z.string().min(1),
   hunk: z.number().int().min(1),
   offset: z.number().int().min(0).optional(),
 });
-export const applyInput = workspace.extend({
+export const applyInput = z.strictObject({
   planId,
   allowPartial: z.boolean().optional(),
   decisions: z

@@ -118,10 +118,18 @@ export function installTree(context: vscode.ExtensionContext): () => Promise<voi
   const tree = new StatusTree(context, status);
   const refresh = () => tree.refresh();
   let pendingRefresh: ReturnType<typeof setTimeout> | undefined;
-  function refreshChangedFiles(uris: readonly vscode.Uri[]): void {
-    if (!uris.some((uri) => vscode.workspace.getWorkspaceFolder(uri))) return;
+  function scheduleRefresh(): void {
     clearTimeout(pendingRefresh);
     pendingRefresh = setTimeout(() => void refresh(), 250);
+  }
+  function refreshChangedFiles(uris: readonly vscode.Uri[]): void {
+    if (uris.some((uri) => vscode.workspace.getWorkspaceFolder(uri))) scheduleRefresh();
+  }
+  if (context.globalStorageUri) {
+    const baselines = vscode.Uri.joinPath(context.globalStorageUri, "state", "baseline");
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(baselines, "*.json"));
+    context.subscriptions.push(watcher, watcher.onDidCreate(scheduleRefresh), watcher.onDidChange(scheduleRefresh),
+      watcher.onDidDelete(scheduleRefresh));
   }
   let currentFolder = activeFolder()?.uri.toString();
   context.subscriptions.push(

@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { ExtensionContext } from "vscode";
 import { activate } from "../../src/extension";
+import { installTree } from "../../src/ui/tree";
 
 const mocks = vi.hoisted(() => {
   const uri = (name: string) => ({ fsPath: `/workspace/${name}`, toString: () => `file:///workspace/${name}` });
@@ -13,6 +14,8 @@ const mocks = vi.hoisted(() => {
     sync: vi.fn(),
     pickFolder: vi.fn(),
     error: vi.fn(),
+    onBaselineChange: vi.fn(),
+    checkedOutBranch: vi.fn(async () => "main"),
   };
 });
 
@@ -20,6 +23,8 @@ vi.mock("vscode", () => ({
   ProgressLocation: { Window: 10 },
   StatusBarAlignment: { Left: 1 },
   EventEmitter: class { event() {} fire() {} dispose() {} },
+  RelativePattern: class {},
+  Uri: { joinPath: () => ({}) },
   window: {
     createOutputChannel: () => ({ appendLine() {} }),
     withProgress: (_options: unknown, task: () => Promise<unknown>) => task(),
@@ -39,6 +44,12 @@ vi.mock("vscode", () => ({
     onDidCreateFiles: () => ({}),
     onDidDeleteFiles: () => ({}),
     onDidRenameFiles: () => ({}),
+    createFileSystemWatcher: () => ({
+      onDidChange: mocks.onBaselineChange,
+      onDidCreate: () => ({}),
+      onDidDelete: () => ({}),
+      dispose() {},
+    }),
   },
   commands: {
     registerCommand: (name: string, callback: (...args: unknown[]) => Promise<unknown>) => mocks.commands.set(name, callback),
@@ -61,7 +72,7 @@ vi.mock("../../src/ui/services", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../src/ui/services")>(),
   services: () => ({
     settings: { branch: "main", remote: "/private" },
-    repo: { isConnectedTo: async () => true, checkedOutBranch: async () => "main" },
+    repo: { isConnectedTo: async () => true, checkedOutBranch: mocks.checkedOutBranch },
     state: {
       listProjects: async () => [{ id: "team", profileId: "team", workspaceUri: mocks.active.uri.toString() }],
       projectIdFor: () => "team",
@@ -78,4 +89,14 @@ it("starts two-way Sync for the displayed workspace when the status bar shows ze
   expect(mocks.sync).toHaveBeenCalledWith("sync", expect.anything(), mocks.active.uri.toString());
   expect(mocks.pickFolder).not.toHaveBeenCalled();
   expect(mocks.error).not.toHaveBeenCalled();
+});
+
+it("refreshes the private status after an MCP process updates its baseline", async () => {
+  const ctx = { globalStorageUri: {}, subscriptions: [] } as unknown as ExtensionContext;
+  const refresh = installTree(ctx);
+  await refresh();
+  const calls = mocks.checkedOutBranch.mock.calls.length;
+  const onChange: () => void = mocks.onBaselineChange.mock.calls[0]![0];
+  onChange();
+  await vi.waitFor(() => expect(mocks.checkedOutBranch).toHaveBeenCalledTimes(calls + 1));
 });

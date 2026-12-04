@@ -6,8 +6,12 @@ import { StateStore } from "../core/state";
 import { accessPath, settingsPath } from "../mcp/access";
 import { readSettings } from "./settings";
 
+export function mcpRuntimePath(ctx: v.ExtensionContext) {
+  return join(ctx.globalStorageUri.fsPath, "mcp", "server.js");
+}
+
 export async function installMcpRuntime(ctx: v.ExtensionContext) {
-  const target = join(ctx.globalStorageUri.fsPath, "mcp", "server.js");
+  const target = mcpRuntimePath(ctx);
   const source = await readFile(join(ctx.extensionPath, "dist", "mcp.js"));
   const installed = await readIfExists(target);
   if (!installed || !source.equals(installed)) await atomicWrite(target, source);
@@ -16,11 +20,11 @@ export async function installMcpRuntime(ctx: v.ExtensionContext) {
 
 // Keep registrations valid across extension upgrades and keep the external
 // process in sync with changes to managed paths for an open linked workspace.
-export function maintainMcpAccess(ctx: v.ExtensionContext) {
+export function maintainMcpAccess(ctx: v.ExtensionContext, onRefresh?: () => void) {
   if (!ctx.globalStorageUri) return;
   async function refresh() {
     const storage = ctx.globalStorageUri.fsPath;
-    if (!(await readIfExists(join(storage, "mcp", "server.js")))) return;
+    if (!(await readIfExists(mcpRuntimePath(ctx)))) return;
     await installMcpRuntime(ctx);
     const state = new StateStore(storage);
     const settings = readSettings(v.workspace.getConfiguration("privateAiConfig"));
@@ -33,7 +37,7 @@ export function maintainMcpAccess(ctx: v.ExtensionContext) {
   }
   let pending = Promise.resolve();
   const schedule = () => {
-    pending = pending.then(refresh).catch(() => {
+    pending = pending.then(refresh).then(onRefresh).catch(() => {
       void v.window.showWarningMessage("Could not refresh the external Private AI connection.");
     });
   };

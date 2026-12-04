@@ -20,7 +20,7 @@ function connectionPath(storage: string): string {
   return join(storage, "state", "last-connection.json");
 }
 
-async function rememberedConnection(s: Services): Promise<Connection | undefined> {
+export async function rememberedConnection(s: Services): Promise<Connection | undefined> {
   const raw = await readIfExists(connectionPath(s.storage));
   if (raw) {
     try {

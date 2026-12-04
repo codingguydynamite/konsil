@@ -57,6 +57,11 @@ interface StateReadOptions {
   readOnly?: boolean;
 }
 
+export interface RepositorySource {
+  remote: string;
+  branch: string;
+}
+
 /**
  * Read a JSON file and validate it with `schema`. Returns undefined when the
  * file is missing or fails validation; a failing file is renamed to
@@ -103,6 +108,13 @@ export class StateStore {
 
   private baselinePath(projectId: string): string {
     return path.join(this.stateDir, "baseline", `${projectId}.json`);
+  }
+
+  private detachedBaselinePath(projectId: string, profileId: string, source: RepositorySource): string {
+    const key = createHash("sha256")
+      .update(JSON.stringify([projectId, profileId, source.remote, source.branch]))
+      .digest("hex");
+    return path.join(this.stateDir, "detached-baseline", `${key}.json`);
   }
 
   private blobPath(hash: string): string {
@@ -175,6 +187,17 @@ export class StateStore {
   async writeBaseline(baseline: Baseline): Promise<void> {
     const parsed = BaselineSchema.parse(baseline);
     await this.writeJson(this.baselinePath(parsed.projectId), parsed);
+  }
+
+  async saveDetachedBaseline(baseline: Baseline, source: RepositorySource): Promise<void> {
+    const parsed = BaselineSchema.parse(baseline);
+    await this.writeJson(this.detachedBaselinePath(parsed.projectId, parsed.profileId, source), parsed);
+  }
+
+  async readDetachedBaseline(project: Project, source: RepositorySource): Promise<Baseline | undefined> {
+    const { id, profileId } = project;
+    const baseline = await readJsonOrMissing(this.detachedBaselinePath(id, profileId, source), BaselineSchema);
+    if (baseline?.projectId === id && baseline.profileId === profileId) return baseline;
   }
 
   /**

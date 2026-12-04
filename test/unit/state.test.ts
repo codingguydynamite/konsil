@@ -165,6 +165,25 @@ describe("StateStore", () => {
     });
   });
 
+  it("only retrieves a detached baseline for the same project, profile, remote and branch", async () => {
+    const project = makeProject(store.projectIdFor("file:///work/project"));
+    const source = { remote: "private.git", branch: "main" };
+    const baseline: Baseline = {
+      version: 1,
+      projectId: project.id,
+      profileId: project.profileId,
+      baseCommit: "a".repeat(40),
+      files: { "AGENTS.md": { hash: sha("instructions"), origin: project.profileId } },
+    };
+
+    await store.saveDetachedBaseline(baseline, source);
+    await expect(store.readDetachedBaseline(project, source)).resolves.toEqual(baseline);
+    await expect(store.readDetachedBaseline(makeProject(store.projectIdFor("file:///work/other")), source)).resolves.toBeUndefined();
+    await expect(store.readDetachedBaseline({ ...project, profileId: "other" }, source)).resolves.toBeUndefined();
+    await expect(store.readDetachedBaseline(project, { ...source, remote: "other.git" })).resolves.toBeUndefined();
+    await expect(store.readDetachedBaseline(project, { ...source, branch: "other" })).resolves.toBeUndefined();
+  });
+
   describe("blobs", () => {
     it("round-trips a blob by its content hash", async () => {
       const bytes = new TextEncoder().encode("base content");

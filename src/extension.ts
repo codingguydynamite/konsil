@@ -11,7 +11,7 @@ import { bringBackIntoSync } from "./ui/outside-sync";
 import { syncCommand } from "./ui/sync-command";
 import { validateDestPath } from "./core/paths";
 import { maintainMcpAccess } from "./ui/mcp-runtime";
-import { installAgentSyncTools } from "./ui/agent-sync-tools";
+import { installCopilotMcp } from "./ui/copilot-mcp";
 import { trackUninstallStorage } from "./uninstall/cleanup";
 import { migrateRememberedConnection } from "./ui/connect-repository";
 
@@ -45,12 +45,12 @@ export function activate(ctx: v.ExtensionContext) {
     } finally { running = false; }
   }
 
-  maintainMcpAccess(ctx);
+  const refreshCopilot = installCopilotMcp(ctx);
+  maintainMcpAccess(ctx, refreshCopilot);
   installDocuments(ctx);
   installConflictEditor(ctx);
   const refreshTree = installTree(ctx);
   installGitSync(ctx, refreshTree, runExclusive);
-  installAgentSyncTools(ctx, runExclusive, () => { void refreshTree(); });
   for (const name of [...handledCommands, "refresh", "reviewConflict", "bringBackIntoSync"] as const) {
     ctx.subscriptions.push(v.commands.registerCommand("privateAiConfig." + name, (...args: unknown[]) => runExclusive(async () => {
       const s = services(ctx);
@@ -75,6 +75,7 @@ export function activate(ctx: v.ExtensionContext) {
           void v.window.showErrorMessage("Private AI could not complete " + name + ". Check the repository connection and file permissions.");
         }
       } finally {
+        if (name === "configureMcp" || name === "linkProject" || name === "unlinkProject") refreshCopilot?.();
         if (treeChangingCommands.has(name)) void refreshTree();
       }
     })));
